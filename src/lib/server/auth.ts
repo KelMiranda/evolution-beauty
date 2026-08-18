@@ -22,6 +22,41 @@ export type AuthUser = {
   active: boolean;
 };
 
+const COOKIE_SECURE_TRUTHY = new Set(['1', 'true', 'yes', 'on']);
+const COOKIE_SECURE_FALSY = new Set(['0', 'false', 'no', 'off']);
+
+/**
+ * Resolve the runtime `Secure` flag for the session cookie.
+ *
+ * The Astro backend is shipped as a Node standalone server that fronts
+ * HTTPS on every production-grade host. The session cookie MUST always
+ * be marked `Secure` so browsers refuse to send it back over plaintext
+ * HTTP. We only relax this when the operator explicitly opts in via
+ * `COOKIE_SECURE=false` (e.g. local Docker over `http://localhost`).
+ *
+ * Consent precedence:
+ *   1. Explicit `COOKIE_SECURE` value (true/false) — always wins.
+ *   2. `NODE_ENV=development` — only when the operator has not opted
+ *      out, default to insecure so `npm run dev` keeps working.
+ *   3. Everywhere else — secure by default.
+ *
+ * The function is exported so the test suite can pin the resolution
+ * against a fresh `process.env` snapshot.
+ */
+export function resolveCookieSecure(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env.COOKIE_SECURE;
+  if (typeof raw === 'string' && raw.trim().length > 0) {
+    const normalized = raw.trim().toLowerCase();
+    if (COOKIE_SECURE_TRUTHY.has(normalized)) return true;
+    if (COOKIE_SECURE_FALSY.has(normalized)) return false;
+  }
+
+  const nodeEnv = env.NODE_ENV?.toLowerCase();
+  if (nodeEnv === 'development' || nodeEnv === 'test') return false;
+
+  return true;
+}
+
 function canonicalRoleOrNull(role: string): CanonicalRole | null {
   try {
     return normalizeRole(role);
@@ -39,11 +74,9 @@ function hashToken(token: string) {
 }
 
 function cookieOptions() {
-  const secure = false;
-
   return {
     httpOnly: true,
-    secure,
+    secure: resolveCookieSecure(),
     sameSite: 'lax' as const,
     path: '/',
     maxAge: SESSION_DAYS * 24 * 60 * 60,
