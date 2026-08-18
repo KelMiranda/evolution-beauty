@@ -139,7 +139,13 @@ export async function listParticipants(filters: ParticipantFilters = {}) {
   const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
   const result = await query<Participant>(
-    `SELECT * FROM participants
+    `SELECT p.*, EXISTS (
+        SELECT 1 FROM course_certificates cc
+        WHERE cc.participant_id = p.id
+          AND cc.certificate_number IS NOT NULL
+          AND cc.pdf_file_id IS NOT NULL
+      ) AS can_promote_to_facilitator
+     FROM participants p
      ${whereClause}
      ORDER BY created_at DESC, id DESC
      LIMIT $${values.length}`,

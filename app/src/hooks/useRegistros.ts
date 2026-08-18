@@ -5,7 +5,6 @@ import type { Registro } from '@/types'
 export function useRegistros(params?: {
   search?: string
   departamento?: string
-  funcion?: string
   estado?: string
   page?: number
   limit?: number
@@ -23,7 +22,7 @@ export function useRegistros(params?: {
     } finally {
       setLoading(false)
     }
-  }, [params?.search, params?.departamento, params?.funcion, params?.estado, params?.page, params?.limit])
+  }, [params?.search, params?.departamento, params?.estado, params?.page, params?.limit])
 
   useEffect(() => {
     fetch()

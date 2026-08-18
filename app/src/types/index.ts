@@ -23,6 +23,7 @@ export interface Registro {
   fechaRegistro: string
   codigo: string
   estado: 'activo' | 'pendiente' | 'inactivo'
+  canPromoteToFacilitator?: boolean
 }
 
 export type Role = 'admin' | 'facilitador' | 'empleado' | 'participante'

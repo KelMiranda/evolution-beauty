@@ -191,6 +191,7 @@ function mapParticipantToRegistro(p: Participant): Registro {
     id: String(p.id),
     courseId: p.course_id ? String(p.course_id) : undefined,
     facilitatorId: p.facilitator_id ? String(p.facilitator_id) : undefined,
+    canPromoteToFacilitator: Boolean((p as unknown as { can_promote_to_facilitator?: boolean }).can_promote_to_facilitator),
     nombre: p.full_name,
     dui: p.document_number || '',
     fechaNacimiento: p.birth_date || '',
@@ -218,7 +219,6 @@ function mapParticipantToRegistro(p: Participant): Registro {
 export async function getRegistros(params?: {
   search?: string
   departamento?: string
-  funcion?: string
   estado?: string
   page?: number
   limit?: number
@@ -274,6 +274,47 @@ export async function downloadParticipantsXlsx(params?: { search?: string; depar
 export async function getRegistro(id: string): Promise<Registro> {
   const response = await api.get<{ data: Participant }>(`/api/participants/${id}`);
   return mapParticipantToRegistro(response.data);
+}
+
+export type RegistroLifecycleState = 'activo' | 'inactivo';
+
+export const REGISTRO_LIFECYCLE_STATE: Record<'ACTIVE' | 'INACTIVE', RegistroLifecycleState> = {
+  ACTIVE: 'activo',
+  INACTIVE: 'inactivo',
+};
+
+export async function updateRegistroLifecycle(id: string, lifecycleState: RegistroLifecycleState): Promise<Registro> {
+  return api.patch<Registro>(`/api/participants/${id}`, { lifecycleState });
+}
+
+export async function promoteRegistroToFacilitator(id: string): Promise<Registro> {
+  return api.post<Registro>(`/api/participants/${id}/promote`, {});
+}
+
+export async function updateRegistro(id: string, data: Partial<Registro> & { roleFunction?: Registro['funcion'] }): Promise<Registro> {
+  const current = await getRegistro(id);
+  return request<Registro>('PUT', `/api/participants/${id}`, {
+    body: JSON.stringify({
+      fullName: data.nombre ?? current.nombre,
+      documentNumber: data.dui ?? current.dui,
+      birthDate: data.fechaNacimiento ?? current.fechaNacimiento,
+      gender: data.genero ?? current.genero,
+      phoneCountry: data.pais ?? current.pais,
+      phoneDialCode: data.prefijo ?? current.prefijo,
+      phoneNumber: data.celular ?? current.celular,
+      email: data.correo ?? current.correo,
+      address: data.direccion ?? current.direccion,
+      municipality: data.municipio ?? current.municipio,
+      department: data.departamento ?? current.departamento,
+      district: data.distrito ?? current.distrito,
+      organization: data.entidad ?? current.entidad,
+      roleFunction: data.roleFunction ?? current.funcion,
+      educationLevel: data.nivelEducativo ?? current.nivelEducativo,
+      program: data.capacitacion ?? current.capacitacion,
+      notes: data.observaciones ?? current.observaciones,
+      consent: data.autorizaDatos ?? current.autorizaDatos,
+    }),
+  });
 }
 
 export async function createRegistro(

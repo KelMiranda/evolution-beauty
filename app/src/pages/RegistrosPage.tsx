@@ -34,14 +34,19 @@ export function RegistrosPage() {
   const [updatingLifecycleId, setUpdatingLifecycleId] = useState<string | null>(null)
   const [editError, setEditError] = useState<string | null>(null)
 
-  const { registros, total, loading, refetch } = useRegistros({ search: search || undefined, departamento: filters.departamento || undefined, funcion: filters.funcion || undefined, estado: filters.estado || undefined, page, limit: 10 })
+  const { registros, total, loading, refetch } = useRegistros({
+  search: search || undefined,
+  departamento: filters.departamento || undefined,
+  estado: filters.estado || undefined,
+  page,
+  limit: 10,
+})
   const totalPages = Math.max(1, Math.ceil(total / 10))
   const selectedData = registros.find(r => r.id === selectedRegistro)
 
   const handleExport = () => downloadParticipantsXlsx({
     search: search || undefined,
     departamento: filters.departamento || undefined,
-    funcion: filters.funcion || undefined,
     estado: filters.estado || undefined,
   })
   const startEdit = (r: Registro) => {

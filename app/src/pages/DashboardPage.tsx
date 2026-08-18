@@ -35,7 +35,6 @@ export function DashboardPage() {
   const { registros, total, loading } = useRegistros({
     search: search || undefined,
     departamento: filters.departamento || undefined,
-    funcion: filters.funcion || undefined,
     estado: filters.estado || undefined,
     page,
     limit: 10,
