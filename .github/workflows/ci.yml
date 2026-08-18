@@ -175,11 +175,22 @@ jobs:
             exit 1
           fi
 
-          if ! npx --yes wait-on@8.0.3 http-get://127.0.0.1:4321/api/health --timeout 180000; then
-            echo "::error::Backend health endpoint did not respond in time"
-            cat /tmp/acoes-backend.log
-            exit 1
-          fi
+          retry_count=0
+          max_retries=60
+          until [ "$retry_count" -ge "$max_retries" ]; do
+            status=$(curl -s -o /tmp/acoes-health.json -w '%{http_code}' http://127.0.0.1:4321/api/health || echo '000')
+            ready=$(grep -oE '"ready":(true|false)' /tmp/acoes-health.json 2>/dev/null | head -1 || echo '')
+            if [ "$status" = '200' ] && [ "$ready" = '"ready":true' ]; then
+              echo 'Backend ready=true'
+              exit 0
+            fi
+            retry_count=$((retry_count + 1))
+            sleep 2
+          done
+          echo "::error::Backend health endpoint never reported ready=true"
+          cat /tmp/acoes-backend.log || true
+          cat /tmp/acoes-health.json || true
+          exit 1
 
       # Playwright targets the unified Astro server, which serves both the
       # staged SPA build and API from port 4321.
