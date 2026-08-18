@@ -358,11 +358,36 @@ export async function createParticipant(input: ParticipantInput, createdBy: numb
   });
 }
 
+export class ParticipantPromotionEligibilityError extends Error {
+  constructor(message = 'Participant lacks the required certificates to be promoted to Facilitador') {
+    super(message);
+    this.name = 'ParticipantPromotionEligibilityError';
+  }
+}
+
 export async function updateParticipant(id: number, patch: Partial<ParticipantInput>, updatedBy: number | null) {
   return withTransaction(async (tx) => {
     const current = await tx.query<Participant>('SELECT * FROM participants WHERE id = $1 LIMIT 1', [id]);
     const before = current.rows[0];
     if (!before) return null;
+
+    const promotingToFacilitador =
+      patch.roleFunction === 'Facilitador' && before.role_function !== 'Facilitador';
+
+    if (promotingToFacilitador) {
+      const eligibility = await tx.query<{ eligible: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM course_certificates cc
+            WHERE cc.participant_id = $1
+              AND cc.certificate_number IS NOT NULL
+              AND cc.pdf_file_id IS NOT NULL
+         ) AS eligible`,
+        [id],
+      );
+      if (!eligibility.rows[0]?.eligible) {
+        throw new ParticipantPromotionEligibilityError();
+      }
+    }
 
     const next = {
       fullName: patch.fullName ?? before.full_name,
