@@ -6,8 +6,11 @@ export const canonicalRoles = ROLES;
 export type CanonicalRole = (typeof ROLES)[number];
 
 export class RoleCoercionError extends Error {
-  constructor(public readonly originalRole: string) {
+  readonly originalRole: string;
+
+  constructor(originalRole: string) {
     super(`Cannot coerce role '${originalRole}' to a canonical role`);
+    this.originalRole = originalRole;
     this.name = 'RoleCoercionError';
   }
 }
