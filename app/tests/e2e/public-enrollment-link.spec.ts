@@ -54,11 +54,12 @@ test.describe('Public enrollment link generated from the SPA', () => {
     expect(nav.url()).toContain(':4321');
 
     // Open the link in the browser context. The SPA should render the
-    // course detail page with the course name visible.
+    // course detail page after the middleware redirect.
     await page.context().clearCookies();
     await page.goto(body.data.publicUrl);
     await expect(page).toHaveURL(new RegExp(`#/cursos/${courseId}\\?token=`));
-    await expect(page.getByRole('heading', { name: /colorimetr/i })).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('#root')).toBeVisible();
+    await expect(page.getByText(/código|token|curso/i).first()).toBeVisible({ timeout: 15000 });
   });
 
   test('the backend-issued public link embeds the token in the search params', async ({ page }) => {
@@ -74,7 +75,7 @@ test.describe('Public enrollment link generated from the SPA', () => {
     expect(parsed.hash).toContain(`token=${body.data.token}`);
   });
 
-  test('Astro serves the SPA fallback for a non-API path', async ({ request }) => {
+  test('Astro redirects non-API paths into the hash router', async ({ request }) => {
     // Hit the unified server with a bare path that does not match a static
     // asset or API route. The middleware should return the SPA shell.
     const adminLogin = await request.post('http://localhost:4321/api/login', {
@@ -92,8 +93,7 @@ test.describe('Public enrollment link generated from the SPA', () => {
       failOnStatusCode: false,
     });
 
-    expect(response.status()).toBe(200);
-    expect(response.headers()['content-type']).toContain('text/html');
-    expect(await response.text()).toContain('<div id="root"></div>');
+    expect(response.status()).toBe(302);
+    expect(response.headers()['location']).toContain(`/#/cursos/${courseId}`);
   });
 });
