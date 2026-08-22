@@ -1,4 +1,4 @@
-import { query } from './db';
+import { query } from './db.ts';
 
 export const ROLES = ['admin', 'facilitador', 'empleado', 'participante'] as const;
 export const canonicalRoles = ROLES;
