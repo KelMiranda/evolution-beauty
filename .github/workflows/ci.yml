@@ -82,8 +82,10 @@ jobs:
     env:
       DATABASE_URL: postgres://ci_user:change_me_ci_password@localhost:5432/acoes_local
       POSTGRES_PASSWORD: change_me_ci_password
-      INITIAL_ADMIN_EMAIL: admin@example.com
-      INITIAL_ADMIN_PASSWORD: CHANGE_ME
+      INITIAL_ADMIN_EMAIL: admin@acoes.local
+      INITIAL_ADMIN_PASSWORD: Admin1234!
+      E2E_ADMIN_EMAIL: admin@acoes.local
+      E2E_ADMIN_PASSWORD: Admin1234!
 
     steps:
       - uses: actions/checkout@v4

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { getAdminCredentials } from './admin-credentials';
 
-const ADMIN_EMAIL = 'admin@acoes.local';
-const ADMIN_PASSWORD = 'Admin1234!';
+const { email: ADMIN_EMAIL, password: ADMIN_PASSWORD } = getAdminCredentials();
 // PR4 housekeeping: the seeded course id 9 used by this suite no longer
 // exists in the test database (`Prueba de Colorimetría` lives at id 8 and
 // `Colorimetría Profesional` at id 26). Use the seeded course name instead
