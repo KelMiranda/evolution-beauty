@@ -2,6 +2,8 @@ import pg from 'pg';
 import bcrypt from 'bcryptjs';
 import 'dotenv/config';
 
+import { ensureDatabase } from '../src/lib/server/bootstrap.ts';
+
 const { Pool } = pg;
 
 const pool = new Pool({
@@ -10,6 +12,7 @@ const pool = new Pool({
 
 export async function seed() {
   console.log('🌱 Starting seed...\n');
+  await ensureDatabase();
   const client = await pool.connect();
 
   try {
