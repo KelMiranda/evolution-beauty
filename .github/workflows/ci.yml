@@ -154,7 +154,7 @@ jobs:
           fi
 
       - name: Seed database for E2E
-        run: npm run seed
+        run: node --experimental-strip-types scripts/bootstrap-reset.ts
         env:
           DATABASE_URL: postgres://ci_user:change_me_ci_password@localhost:5432/acoes_local
           INITIAL_ADMIN_EMAIL: admin@acoes.local

@@ -8,7 +8,7 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
 });
 
-async function seed() {
+export async function seed() {
   console.log('🌱 Starting seed...\n');
   const client = await pool.connect();
 
