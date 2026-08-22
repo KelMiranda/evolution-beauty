@@ -220,7 +220,6 @@ export async function seed() {
         console.log(`📧 Facilitator: ${facilitatorEmail} / ${facilitatorPassword}`);
   } finally {
     client.release();
-    await pool.end();
   }
 }
 
