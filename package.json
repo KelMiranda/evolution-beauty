@@ -10,7 +10,7 @@
     "test": "vitest run",
     "preview": "astro preview",
     "astro": "astro",
-    "seed": "node --import tsx scripts/seed.ts",
+    "seed": "node --experimental-strip-types scripts/seed.ts",
     "bootstrap": "npm run seed"
   },
   "dependencies": {
