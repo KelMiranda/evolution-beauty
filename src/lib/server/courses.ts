@@ -12,6 +12,7 @@ export type Course = {
   category: string;
   level: string;
   facilitator_id: number | null;
+  facilitator_name: string | null;
   instructor: string;
   instructor_bio: string | null;
   price: number;
@@ -75,6 +76,16 @@ export type CourseLookupOptions = {
   includeHidden?: boolean;
 };
 
+const publicCourseColumns = `
+  c.id, c.name, c.description, c.category, c.level, c.facilitator_id,
+  c.instructor, c.instructor_bio, c.price, c.price_original, c.image,
+  c.fecha_inicio, c.fecha_fin, c.horario, c.ubicacion, c.departamento,
+  c.municipio, c.lat, c.lng, c.cupo_maximo, c.inscritos, c.estado, c.tags,
+  c.public_enrollment_token, c.created_at, c.updated_at,
+  u.full_name AS facilitator_name`;
+
+const publicCourseFrom = `courses c LEFT JOIN users u ON u.id = c.facilitator_id`;
+
 function applyStateVisibility(values: unknown[], conditions: string[]) {
   values.push([...readableCourseStates]);
   conditions.push(`estado = ANY($${values.length}::text[])`);
@@ -124,7 +135,7 @@ export async function listCourses(filters: CourseFilters = {}, options: CourseLo
   const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
   const result = await query<Course>(
-    `SELECT * FROM courses
+      `SELECT ${publicCourseColumns} FROM ${publicCourseFrom}
      ${whereClause}
      ORDER BY fecha_inicio DESC, id DESC`,
     values,
@@ -135,14 +146,14 @@ export async function listCourses(filters: CourseFilters = {}, options: CourseLo
 
 export async function getCourseById(id: number, options: CourseLookupOptions = {}) {
   if (options.includeHidden) {
-    const result = await query<Course>('SELECT * FROM courses WHERE id = $1 LIMIT 1', [id]);
+    const result = await query<Course>(`SELECT ${publicCourseColumns} FROM ${publicCourseFrom} WHERE c.id = $1 LIMIT 1`, [id]);
     return result.rows[0] ?? null;
   }
 
   const result = await query<Course>(
-    `SELECT * FROM courses
-     WHERE id = $1
-       AND estado = ANY($2::text[])
+    `SELECT ${publicCourseColumns} FROM ${publicCourseFrom}
+      WHERE c.id = $1
+        AND c.estado = ANY($2::text[])
      LIMIT 1`,
     [id, [...readableCourseStates]],
   );
@@ -154,8 +165,8 @@ export async function getCourseByPublicEnrollmentToken(token: string) {
   if (!normalizedToken) return null;
 
   const result = await query<Course>(
-    `SELECT * FROM courses
-     WHERE public_enrollment_token = $1
+    `SELECT ${publicCourseColumns} FROM ${publicCourseFrom}
+      WHERE c.public_enrollment_token = $1
      LIMIT 1`,
     [normalizedToken],
   );

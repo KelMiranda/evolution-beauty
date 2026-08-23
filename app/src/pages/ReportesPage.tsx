@@ -1,9 +1,21 @@
 import { AnimatedSection } from '@/components/AnimatedSection'
 import { useDashboard } from '@/hooks/useDashboard'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
 import { MapPin, Users, GraduationCap, BarChart3 } from 'lucide-react'
+import type { TooltipProps } from 'recharts'
 
 const COLORS = ['#C9A84C', '#8B7355', '#6B5A44', '#A08B6D', '#D4B86A', '#5C4A3A', '#E8D5B5']
+
+export function GenderTooltip({ active, payload }: TooltipProps<number, string>) {
+  if (!active || !payload?.length) return null
+  const item = payload[0]
+  return (
+    <div style={{ backgroundColor: '#23201E', border: '1px solid #C9A84C', borderRadius: 8, padding: '10px 12px' }}>
+      <p style={{ margin: 0, color: '#FAF8F5' }}>{String(item.name ?? '')}</p>
+      <p style={{ margin: '4px 0 0', color: '#C9A84C' }}>{String(item.value ?? '')}</p>
+    </div>
+  )
+}
 
 export function ReportesPage() {
   const { stats, loading } = useDashboard()
@@ -52,10 +64,33 @@ export function ReportesPage() {
           </div>
           <ResponsiveContainer width="100%" height={280}>
             <PieChart>
-              <Pie data={stats?.porGenero || []} cx="50%" cy="50%" outerRadius={90} dataKey="value" label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}>
+              <Pie
+                data={stats?.porGenero || []}
+                cx="50%"
+                cy="50%"
+                outerRadius={90}
+                dataKey="value"
+                labelLine={{ stroke: '#C9A84C', strokeWidth: 1.5 }}
+                label={({ name, percent, x, y, textAnchor }) => (
+                  <text
+                    x={x}
+                    y={y}
+                    textAnchor={textAnchor}
+                    fill="#FAF8F5"
+                    fontSize={12}
+                    style={{ fill: '#FAF8F5' }}
+                  >
+                    {`${name} ${(percent * 100).toFixed(0)}%`}
+                  </text>
+                )}
+              >
                 {(stats?.porGenero || []).map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
               </Pie>
-              <Tooltip contentStyle={{ backgroundColor: '#23201E', border: '1px solid #3A3530', borderRadius: '8px', color: '#FAF8F5' }} />
+              <Legend
+                formatter={(value) => <span style={{ color: '#FAF8F5' }}>{value}</span>}
+                wrapperStyle={{ color: '#FAF8F5', fontSize: 12 }}
+              />
+              <Tooltip content={<GenderTooltip />} />
             </PieChart>
           </ResponsiveContainer>
         </AnimatedSection>

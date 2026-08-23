@@ -60,7 +60,7 @@ export function CursoDetallePage() {
     try {
       const c = await getCurso(id!)
       setCurso(c)
-      setFacilitadorNombre(c.instructor)
+      setFacilitadorNombre(c.facilitadorNombre ?? '')
     } catch {
       setLoadError('No se pudo cargar el curso')
     } finally {

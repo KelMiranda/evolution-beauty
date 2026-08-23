@@ -82,8 +82,10 @@ jobs:
     env:
       DATABASE_URL: postgres://ci_user:change_me_ci_password@localhost:5432/acoes_local
       POSTGRES_PASSWORD: change_me_ci_password
-      INITIAL_ADMIN_EMAIL: admin@example.com
-      INITIAL_ADMIN_PASSWORD: CHANGE_ME
+      INITIAL_ADMIN_EMAIL: admin@acoes.local
+      INITIAL_ADMIN_PASSWORD: Admin1234!
+      E2E_ADMIN_EMAIL: admin@acoes.local
+      E2E_ADMIN_PASSWORD: Admin1234!
 
     steps:
       - uses: actions/checkout@v4
@@ -151,6 +153,13 @@ jobs:
             exit 1
           fi
 
+      - name: Seed database for E2E
+        run: node --experimental-strip-types scripts/bootstrap-reset.ts
+        env:
+          DATABASE_URL: postgres://ci_user:change_me_ci_password@localhost:5432/acoes_local
+          INITIAL_ADMIN_EMAIL: admin@acoes.local
+          INITIAL_ADMIN_PASSWORD: Admin1234!
+
       - name: Start Astro backend
         shell: bash
         run: |
@@ -175,11 +184,22 @@ jobs:
             exit 1
           fi
 
-          if ! npx --yes wait-on@8.0.3 http-get://127.0.0.1:4321/api/health --timeout 180000; then
-            echo "::error::Backend health endpoint did not respond in time"
-            cat /tmp/acoes-backend.log
-            exit 1
-          fi
+          retry_count=0
+          max_retries=60
+          until [ "$retry_count" -ge "$max_retries" ]; do
+            status=$(curl -s -o /tmp/acoes-health.json -w '%{http_code}' http://127.0.0.1:4321/api/health || echo '000')
+            ready=$(grep -oE '"ready":(true|false)' /tmp/acoes-health.json 2>/dev/null | head -1 || echo '')
+            if [ "$status" = '200' ] && [ "$ready" = '"ready":true' ]; then
+              echo 'Backend ready=true'
+              exit 0
+            fi
+            retry_count=$((retry_count + 1))
+            sleep 2
+          done
+          echo "::error::Backend health endpoint never reported ready=true"
+          cat /tmp/acoes-backend.log || true
+          cat /tmp/acoes-health.json || true
+          exit 1
 
       # Playwright targets the unified Astro server, which serves both the
       # staged SPA build and API from port 4321.

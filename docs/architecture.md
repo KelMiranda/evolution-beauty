@@ -61,7 +61,12 @@ Given `HashRouter`:
 
 The local `.env` file is gitignored (`/.gitignore` line 4). A fresh
 clone only needs to copy `.env.example` to `.env` and adjust the
-`DATABASE_URL` to point at the local Postgres container.
+`DATABASE_URL` to point at the local Postgres container. Docker Compose reads database
+and initial-admin credentials from the uncommitted `.env` file; it contains no default
+admin password or database password. The seed command fails when
+`INITIAL_ADMIN_EMAIL` or `INITIAL_ADMIN_PASSWORD` is missing and never prints the admin
+password. Changing environment variables does not change an existing admin password;
+rotation requires the application's explicit reset procedure.
 
 ## Public enrollment flow
 

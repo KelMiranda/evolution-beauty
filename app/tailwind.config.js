@@ -53,24 +53,23 @@ module.exports = {
           border: "hsl(var(--sidebar-border))",
           ring: "hsl(var(--sidebar-ring))",
         },
-        // Premium palette
         charcoal: {
-          DEFAULT: '#1C1917',
-          light: '#23201E',
-          lighter: '#2A2624',
+          DEFAULT: '#29231F',
+          light: '#332C27',
+          lighter: '#453B34',
         },
         ivory: {
-          DEFAULT: '#FAF8F5',
-          dark: '#E8E4DE',
+          DEFAULT: '#F5F1EA',
+          dark: '#C3BBB1',
         },
         gold: {
-          DEFAULT: '#C9A84C',
-          light: '#D4B86A',
-          dark: '#A68A3D',
+          DEFAULT: '#DDBB59',
+          light: '#C39D42',
+          dark: '#B08D35',
         },
         warm: {
-          gray: '#6B6560',
-          tan: '#3A3530',
+          gray: '#C3BBB1',
+          tan: '#453B34',
         },
         success: '#4A7C59',
         error: '#B54242',
@@ -86,7 +85,7 @@ module.exports = {
         xs: "0 1px 2px 0 rgb(0 0 0 / 0.05)",
         card: "0 2px 16px rgba(0, 0, 0, 0.2)",
         "card-hover": "0 8px 32px rgba(0, 0, 0, 0.35)",
-        glow: "0 0 40px rgba(201, 168, 76, 0.15)",
+        glow: "0 0 40px rgba(221, 187, 89, 0.15)",
       },
       keyframes: {
         "accordion-down": {

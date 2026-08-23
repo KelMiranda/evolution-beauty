@@ -16,11 +16,14 @@ import { onRequest } from '../../../middleware';
 type MiddlewareContext = Parameters<typeof onRequest>[0];
 type NextFn = Parameters<typeof onRequest>[1];
 
-function makeContext(url: string, init: { method?: string; origin?: string | null } = {}): MiddlewareContext {
+function makeContext(url: string, init: { method?: string; origin?: string | null; contentType?: string | null } = {}): MiddlewareContext {
+  const headers: Record<string, string> = {};
+  if (init.origin !== undefined && init.origin !== null) headers.origin = init.origin;
+  if (init.contentType !== undefined && init.contentType !== null) headers['content-type'] = init.contentType;
   return {
     request: new Request(url, {
       method: init.method ?? 'GET',
-      headers: init.origin ? { origin: init.origin } : {},
+      headers,
     }),
   } as unknown as MiddlewareContext;
 }
@@ -69,11 +72,9 @@ describe('Astro middleware — SPA serving for non-API paths', () => {
 
     expect(response.status).toBe(302);
     expect(response.headers.get('Location')).toBe(
-      'http://localhost:4321/cursos/9?token=abc#/cursos/9?token=abc',
+      'http://localhost:4321/#/cursos/9?token=abc',
     );
-    // Astro is consulted because the redirect path still has to be
-    // computed; the middleware reads the URL and short-circuits with a
-    // redirect without reading the SPA.
+    // The middleware short-circuits with a redirect without reading the SPA.
     expect(readFileMock).not.toHaveBeenCalled();
   });
 
@@ -159,5 +160,150 @@ describe('Astro middleware — CORS for the React dev server', () => {
     );
 
     expect(response.headers.get('Access-Control-Allow-Origin')).toBeNull();
+  });
+});
+
+describe('Astro middleware — CSRF guard for unsafe API methods', () => {
+  it('allows a POST with a matching Origin header (same-origin)', async () => {
+    const next = makeNext();
+    const response = await invokeMiddleware(
+      makeContext('http://localhost:4321/api/courses/1/public-link', {
+        method: 'POST',
+        origin: 'http://localhost:4321',
+      }),
+      next,
+    );
+
+    expect(response.status).toBe(200);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows a POST with no body and no Content-Type (Playwright-style request)', async () => {
+    // The session cookie is `SameSite=Lax`, so cross-origin form submissions
+    // cannot replay it. The Playwright APIRequestContext does not set
+    // Origin or Content-Type on bare POST calls; this is the same shape
+    // a server-to-server client emits. The guard should accept it.
+    const next = makeNext();
+    const response = await invokeMiddleware(
+      makeContext('http://localhost:4321/api/courses/1/public-link', {
+        method: 'POST',
+      }),
+      next,
+    );
+
+    expect(response.status).toBe(200);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows a POST with a JSON Content-Type (real-world fetch)', async () => {
+    const next = makeNext();
+    const response = await invokeMiddleware(
+      makeContext('http://localhost:4321/api/courses/1/public-link', {
+        method: 'POST',
+        contentType: 'application/json',
+      }),
+      next,
+    );
+
+    expect(response.status).toBe(200);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a cross-origin POST with a form Content-Type', async () => {
+    const next = makeNext();
+    const response = await invokeMiddleware(
+      makeContext('http://localhost:4321/api/courses/1/public-link', {
+        method: 'POST',
+        origin: 'http://evil.example.com',
+        contentType: 'application/x-www-form-urlencoded',
+      }),
+      next,
+    );
+
+    expect(response.status).toBe(403);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('rejects a cross-origin POST with multipart/form-data', async () => {
+    const next = makeNext();
+    const response = await invokeMiddleware(
+      makeContext('http://localhost:4321/api/courses/1/public-link', {
+        method: 'POST',
+        origin: 'http://evil.example.com',
+        contentType: 'multipart/form-data; boundary=---xyz',
+      }),
+      next,
+    );
+
+    expect(response.status).toBe(403);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('rejects a cross-origin POST with text/plain (form-like fallback)', async () => {
+    const next = makeNext();
+    const response = await invokeMiddleware(
+      makeContext('http://localhost:4321/api/courses/1/public-link', {
+        method: 'POST',
+        origin: 'http://evil.example.com',
+        contentType: 'text/plain',
+      }),
+      next,
+    );
+
+    expect(response.status).toBe(403);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('allows a cross-origin POST with a non-form Content-Type', async () => {
+    // Browsers cannot POST `application/xml` cross-origin without a CORS
+    // preflight, so this is not a CSRF attack vector. The guard accepts
+    // it so legitimate cross-origin API clients (with explicit
+    // authorization) keep working.
+    const next = makeNext();
+    const response = await invokeMiddleware(
+      makeContext('http://localhost:4321/api/courses/1/public-link', {
+        method: 'POST',
+        origin: 'http://api.partner.example.com',
+        contentType: 'application/xml',
+      }),
+      next,
+    );
+
+    expect(response.status).toBe(200);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows a PUT/DELETE with a JSON Content-Type', async () => {
+    const next = makeNext();
+    for (const method of ['PUT', 'DELETE', 'PATCH'] as const) {
+      const response = await invokeMiddleware(
+        makeContext('http://localhost:4321/api/courses/1', {
+          method,
+          contentType: 'application/json',
+        }),
+        next,
+      );
+      expect(response.status, `${method} should pass through`).toBe(200);
+    }
+  });
+
+  it('does not apply CSRF checks to safe methods outside the preflight path', async () => {
+    const next = makeNext();
+    // GET and HEAD pass through to the route handler (200).
+    for (const method of ['GET', 'HEAD'] as const) {
+      const response = await invokeMiddleware(
+        makeContext('http://localhost:4321/api/courses', { method }),
+        next,
+      );
+      expect(response.status, `${method} should pass through`).toBe(200);
+    }
+    // OPTIONS against an API path is the CORS preflight handled by the
+    // middleware itself (204). It is also a safe method that the CSRF
+    // guard short-circuits before reaching the route handler.
+    const preflight = await invokeMiddleware(
+      makeContext('http://localhost:4321/api/courses', { method: 'OPTIONS' }),
+      next,
+    );
+    expect(preflight.status).toBe(204);
   });
 });

@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test';
+import { getAdminCredentials } from './admin-credentials';
 
 // ─── E2E Test: Login → Dashboard → Courses ──
+
+const { email: ADMIN_EMAIL, password: ADMIN_PASSWORD } = getAdminCredentials();
 
 test.describe('Full User Flow', () => {
   test.beforeEach(async ({ page }) => {
@@ -8,24 +11,24 @@ test.describe('Full User Flow', () => {
   });
 
   test('login flow and navigate to dashboard', async ({ page }) => {
-    await page.getByLabel('Correo electrónico').fill('admin@acoes.local');
-    await page.getByLabel('Contraseña').fill('Admin1234!');
+    await page.getByLabel('Correo electrónico').fill(ADMIN_EMAIL);
+    await page.getByLabel('Contraseña').fill(ADMIN_PASSWORD);
     await page.getByRole('button', { name: /entrar/i }).click();
     await expect(page).toHaveURL(/#\/dashboard/);
     await expect(page.getByText(/dashboard/i).first()).toBeVisible({ timeout: 10000 });
   });
 
   test('dashboard view for admin', async ({ page }) => {
-    await page.getByLabel('Correo electrónico').fill('admin@acoes.local');
-    await page.getByLabel('Contraseña').fill('Admin1234!');
+    await page.getByLabel('Correo electrónico').fill(ADMIN_EMAIL);
+    await page.getByLabel('Contraseña').fill(ADMIN_PASSWORD);
     await page.getByRole('button', { name: /entrar/i }).click();
     await expect(page).toHaveURL(/#\/dashboard/);
     await expect(page.getByText(/dashboard/i).or(page.getByText(/panel/i)).first()).toBeVisible({ timeout: 10000 });
   });
 
   test('logout flow', async ({ page }) => {
-    await page.getByLabel('Correo electrónico').fill('admin@acoes.local');
-    await page.getByLabel('Contraseña').fill('Admin1234!');
+    await page.getByLabel('Correo electrónico').fill(ADMIN_EMAIL);
+    await page.getByLabel('Contraseña').fill(ADMIN_PASSWORD);
     await page.getByRole('button', { name: /entrar/i }).click();
     await expect(page).toHaveURL(/#\/dashboard/);
     const logoutButton = page.getByRole('button', { name: /cerrar sesión/i }).or(

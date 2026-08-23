@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatCourseValidationIssues } from '@/pages/AdminCursosPage';
 
 const fetchMock = vi.fn();
 
@@ -17,6 +18,13 @@ async function importFresh() {
 }
 
 describe('request() validation error envelope', () => {
+  it('formats course issues with Spanish field labels and reasons', () => {
+    expect(formatCourseValidationIssues([
+      { path: ['description'], message: 'La descripción debe tener al menos 10 caracteres', code: 'too_small' },
+      { path: ['cupoMaximo'], message: 'El cupo debe ser al menos 1', code: 'too_small' },
+    ])).toBe('Descripción: La descripción debe tener al menos 10 caracteres Cupo máximo: El cupo debe ser al menos 1');
+  });
+
   it('throws ValidationApiError with parsed issues when the backend returns 400 + validation_failed', async () => {
     const issues = [
       { path: ['gender'], message: 'Selecciona un género válido', code: 'invalid_enum_value' },

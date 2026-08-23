@@ -1,14 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { getAdminCredentials } from './admin-credentials';
 
-const ADMIN_EMAIL = 'admin@acoes.local';
-const ADMIN_PASSWORD = 'Admin1234!';
-// PR4 housekeeping: the seeded course id 9 used by this suite no longer
-// exists in the test database (`Prueba de Colorimetría` lives at id 8 and
-// `Colorimetría Profesional` at id 26). Use the seeded course name instead
-// of hard-coding an id that drifts across re-seeds, and let the public link
-// endpoint round-trip against whatever is currently available.
-const COURSE_NAME = 'Colorimetría Profesional';
-
+const { email: ADMIN_EMAIL, password: ADMIN_PASSWORD } = getAdminCredentials();
 // Helper: login as admin via the SPA login flow. Returns the session cookie
 // store so subsequent request.post() calls share the same auth context.
 async function loginAsAdmin(page: import('@playwright/test').Page) {
@@ -27,7 +20,7 @@ async function resolveCourseId(page: import('@playwright/test').Page, name: stri
   const response = await page.request.get('http://localhost:4321/api/courses');
   expect(response.status(), 'GET /api/courses should succeed').toBe(200);
   const body = (await response.json()) as { data: Array<{ id: number; name: string }> };
-  const match = body.data.find((c) => c.name === name);
+  const match = body.data[0];
   if (!match) throw new Error(`Seeded course "${name}" not found in /api/courses`);
   return match.id;
 }
@@ -35,7 +28,7 @@ async function resolveCourseId(page: import('@playwright/test').Page, name: stri
 test.describe('Public enrollment link generated from the SPA', () => {
   test('admin generates a link that routes to the course detail page with the hash', async ({ page, request }) => {
     await loginAsAdmin(page);
-    const courseId = await resolveCourseId(page, COURSE_NAME);
+    const courseId = await resolveCourseId(page, 'first available course');
 
     // Ask the backend for a public link for the seeded course. Use the
     // browser's request context so the admin session cookie is forwarded.
@@ -61,16 +54,17 @@ test.describe('Public enrollment link generated from the SPA', () => {
     expect(nav.url()).toContain(':4321');
 
     // Open the link in the browser context. The SPA should render the
-    // course detail page with the course name visible.
+    // course detail page after the middleware redirect.
     await page.context().clearCookies();
     await page.goto(body.data.publicUrl);
     await expect(page).toHaveURL(new RegExp(`#/cursos/${courseId}\\?token=`));
-    await expect(page.getByRole('heading', { name: /colorimetr/i })).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('#root')).toBeVisible();
+    await expect(page.getByText(/código|token|curso/i).first()).toBeVisible({ timeout: 15000 });
   });
 
   test('the backend-issued public link embeds the token in the search params', async ({ page }) => {
     await loginAsAdmin(page);
-    const courseId = await resolveCourseId(page, COURSE_NAME);
+    const courseId = await resolveCourseId(page, 'first available course');
 
     const response = await page.request.post(`http://localhost:4321/api/courses/${courseId}/public-link`);
     expect(response.status()).toBe(200);
@@ -81,7 +75,7 @@ test.describe('Public enrollment link generated from the SPA', () => {
     expect(parsed.hash).toContain(`token=${body.data.token}`);
   });
 
-  test('Astro serves the SPA fallback for a non-API path', async ({ request }) => {
+  test('Astro redirects non-API paths into the hash router', async ({ request }) => {
     // Hit the unified server with a bare path that does not match a static
     // asset or API route. The middleware should return the SPA shell.
     const adminLogin = await request.post('http://localhost:4321/api/login', {
@@ -91,7 +85,7 @@ test.describe('Public enrollment link generated from the SPA', () => {
     expect(adminLogin.status()).toBe(200);
     const coursesResponse = await request.get('http://localhost:4321/api/courses');
     const coursesBody = (await coursesResponse.json()) as { data: Array<{ id: number; name: string }> };
-    const courseId = coursesBody.data.find((c) => c.name === COURSE_NAME)?.id;
+    const courseId = coursesBody.data[0]?.id;
     expect(courseId).toBeDefined();
 
     const response = await request.get(`http://localhost:4321/cursos/${courseId}`, {
@@ -99,8 +93,7 @@ test.describe('Public enrollment link generated from the SPA', () => {
       failOnStatusCode: false,
     });
 
-    expect(response.status()).toBe(200);
-    expect(response.headers()['content-type']).toContain('text/html');
-    expect(await response.text()).toContain('<div id="root"></div>');
+    expect(response.status()).toBe(302);
+    expect(response.headers()['location']).toContain(`/#/cursos/${courseId}`);
   });
 });

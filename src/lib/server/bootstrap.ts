@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 
-import { query } from './db';
-import { canonicalRoles, countLegacyFacilitadoraRows } from './permissions';
+import { query } from './db.ts';
+import { canonicalRoles, countLegacyFacilitadoraRows } from './permissions.ts';
 
 let bootstrapped = false;
 let bootstrapPromise: Promise<void> | null = null;

@@ -3,6 +3,7 @@ import { Link, useSearchParams, useNavigate } from 'react-router-dom'
 import { Check, ChevronRight, ChevronLeft, CheckCircle2, AlertCircle, Info, User, Phone, BookOpen } from 'lucide-react'
 import { Turnstile } from '@/components/Turnstile'
 import { createRegistro, getCursos, ValidationApiError } from '@/services/api'
+import { refreshDashboard } from '@/hooks/useDashboard'
 import { safeRedirect } from '@/lib/safeRedirect'
 import { normalizeDui, formatDuiInput } from '@/lib/dui'
 import { departamentosElSalvador, municipiosPorDepartamento, nivelesEducativos, paisesCentroamerica } from '@/data/mockData'
@@ -222,6 +223,7 @@ export function RegistroPage() {
         dui: normalizedDui ?? form.dui,
         turnstileToken: turnstileToken ?? '',
       })
+      refreshDashboard()
       setNewRegistro(result)
       setSubmitted(true)
       const safe = safeRedirect(redirectTarget)

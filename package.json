@@ -4,13 +4,13 @@
   "version": "1.0.0",
   "scripts": {
     "dev": "astro dev",
-    "start": "node ./dist/server/entry.mjs",
+    "start": "HOST=0.0.0.0 PORT=4321 node ./dist/server/entry.mjs",
     "build": "astro build",
     "check": "astro check --tsconfig tsconfig.check.json",
     "test": "vitest run",
     "preview": "astro preview",
     "astro": "astro",
-    "seed": "node --import tsx scripts/seed.ts",
+    "seed": "node --experimental-strip-types scripts/seed.ts",
     "bootstrap": "npm run seed"
   },
   "dependencies": {

@@ -12,6 +12,7 @@ import { LandingPage } from '@/pages/LandingPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { RegistroPage } from '@/pages/RegistroPage'
+import { RegistrosPage } from '@/pages/RegistrosPage'
 import { ReportesPage } from '@/pages/ReportesPage'
 import { UnauthorizedPage } from '@/pages/UnauthorizedPage'
 import { getAllowedRoles, type RouteId } from '@/routes/routeManifest'
@@ -40,7 +41,7 @@ export default function App() {
           <Route path="/dashboard" element={<DashboardPage />} />
         </Route>
         <Route element={<ProtectedDashboardRoute routeId="/dashboard/registros" />}>
-          <Route path="/dashboard/registros" element={<DashboardPage />} />
+          <Route path="/dashboard/registros" element={<RegistrosPage />} />
         </Route>
         <Route element={<ProtectedDashboardRoute routeId="/dashboard/cursos" />}>
           <Route path="/dashboard/cursos" element={<AdminCursosPage />} />

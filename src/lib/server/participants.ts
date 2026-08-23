@@ -80,6 +80,7 @@ export type ParticipantInput = {
 export type ParticipantFilters = {
   search?: string;
   department?: string;
+  roleFunction?: string;
   status?: string;
   lifecycleState?: 'active' | 'inactive' | 'all';
   limit?: number;
@@ -109,6 +110,7 @@ export async function listParticipants(filters: ParticipantFilters = {}) {
 
   const search = filters.search?.trim();
   const department = filters.department?.trim();
+  const roleFunction = filters.roleFunction?.trim();
   const status = filters.status?.trim();
   const lifecycleState = filters.lifecycleState?.trim() ?? 'all';
   const limit = filters.limit ?? 100;
@@ -122,6 +124,11 @@ export async function listParticipants(filters: ParticipantFilters = {}) {
   if (department) {
     values.push(department);
     conditions.push(`department = $${values.length}`);
+  }
+
+  if (roleFunction) {
+    values.push(roleFunction);
+    conditions.push(`role_function = $${values.length}`);
   }
 
   if (status) {
@@ -139,7 +146,13 @@ export async function listParticipants(filters: ParticipantFilters = {}) {
   const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
   const result = await query<Participant>(
-    `SELECT * FROM participants
+    `SELECT p.*, EXISTS (
+        SELECT 1 FROM course_certificates cc
+        WHERE cc.participant_id = p.id
+          AND cc.certificate_number IS NOT NULL
+          AND cc.pdf_file_id IS NOT NULL
+      ) AS can_promote_to_facilitator
+     FROM participants p
      ${whereClause}
      ORDER BY created_at DESC, id DESC
      LIMIT $${values.length}`,
@@ -165,6 +178,7 @@ export async function countParticipants(filters: ParticipantFilters = {}): Promi
 
   const search = filters.search?.trim();
   const department = filters.department?.trim();
+  const roleFunction = filters.roleFunction?.trim();
   const status = filters.status?.trim();
   const lifecycleState = filters.lifecycleState?.trim() ?? 'all';
 
@@ -177,6 +191,11 @@ export async function countParticipants(filters: ParticipantFilters = {}): Promi
   if (department) {
     values.push(department);
     conditions.push(`department = $${values.length}`);
+  }
+
+  if (roleFunction) {
+    values.push(roleFunction);
+    conditions.push(`role_function = $${values.length}`);
   }
 
   if (status) {
@@ -358,11 +377,36 @@ export async function createParticipant(input: ParticipantInput, createdBy: numb
   });
 }
 
+export class ParticipantPromotionEligibilityError extends Error {
+  constructor(message = 'Participant lacks the required certificates to be promoted to Facilitador') {
+    super(message);
+    this.name = 'ParticipantPromotionEligibilityError';
+  }
+}
+
 export async function updateParticipant(id: number, patch: Partial<ParticipantInput>, updatedBy: number | null) {
   return withTransaction(async (tx) => {
     const current = await tx.query<Participant>('SELECT * FROM participants WHERE id = $1 LIMIT 1', [id]);
     const before = current.rows[0];
     if (!before) return null;
+
+    const promotingToFacilitador =
+      patch.roleFunction === 'Facilitador' && before.role_function !== 'Facilitador';
+
+    if (promotingToFacilitador) {
+      const eligibility = await tx.query<{ eligible: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM course_certificates cc
+            WHERE cc.participant_id = $1
+              AND cc.certificate_number IS NOT NULL
+              AND cc.pdf_file_id IS NOT NULL
+         ) AS eligible`,
+        [id],
+      );
+      if (!eligibility.rows[0]?.eligible) {
+        throw new ParticipantPromotionEligibilityError();
+      }
+    }
 
     const next = {
       fullName: patch.fullName ?? before.full_name,
@@ -522,7 +566,31 @@ export async function setParticipantLifecycle(id: number, lifecycleState: 'activ
     return restoreParticipant(id, actorUserId);
   }
 
-  return softDeleteParticipant(id, actorUserId);
+  return withTransaction(async (tx) => {
+    const current = await tx.query<Participant>('SELECT * FROM participants WHERE id = $1 LIMIT 1', [id]);
+    const before = current.rows[0];
+    if (!before) return null;
+
+    const result = await tx.query<Participant>(
+      `UPDATE participants
+       SET lifecycle_state = 'inactive',
+           updated_by = $2,
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [id, actorUserId],
+    );
+    const after = result.rows[0];
+    await recordAuditEvent(tx, {
+      entityType: 'participant',
+      entityId: id,
+      action: 'lifecycle_change',
+      actorUserId,
+      beforeData: before,
+      afterData: after,
+    });
+    return after;
+  });
 }
 
 export async function getParticipantById(id: number) {
@@ -657,7 +725,7 @@ export function mapParticipantExportRows(participants: Participant[]) {
     'Dirección', 'Municipio', 'Departamento', 'Distrito', 'Entidad', 'Función', 'Nivel educativo', 'Programa', 'Estado', 'Vigencia', 'Consentimiento', 'Creado',
   ];
 
-  const rows = participants.map((participant) => [
+  const rows = participants.map((participant) => ([
     participant.id,
     participant.participant_code,
     participant.full_name,
@@ -681,7 +749,7 @@ export function mapParticipantExportRows(participants: Participant[]) {
     participant.lifecycle_state,
     participant.consent ? 'Sí' : 'No',
     participant.created_at,
-  ]);
+  ] as unknown[]).map((value: unknown): string | number => value instanceof Date ? value.toISOString() : value as string | number));
 
   return { headers, rows };
 }

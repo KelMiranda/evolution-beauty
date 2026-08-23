@@ -23,6 +23,7 @@ export interface Registro {
   fechaRegistro: string
   codigo: string
   estado: 'activo' | 'pendiente' | 'inactivo'
+  canPromoteToFacilitator?: boolean
 }
 
 export type Role = 'admin' | 'facilitador' | 'empleado' | 'participante'
@@ -54,6 +55,7 @@ export interface Curso {
   cupoMaximo: number
   inscritos: number
   facilitadorId?: string
+  facilitadorNombre?: string
   instructor: string
   instructorBio: string
   estado: 'abierto' | 'lleno' | 'en_curso' | 'finalizado' | 'proximamente'

@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { getCursos } from '@/services/api'
-import { getFacilitatorsCached, resolveFacilitatorName } from '@/lib/facilitators'
 import { AnimatedText, FadeIn, PageTransition } from '@/components/animations'
 import { Search, MapPin, Users, Calendar, ChevronRight, Clock } from 'lucide-react'
 import type { Curso } from '@/types'
@@ -16,10 +15,8 @@ export function CatalogoCursosPage() {
   const [search, setSearch] = useState('')
   const [categoria, setCategoria] = useState('Todos')
   const [nivel, setNivel] = useState('Todos')
-  const [facilitators, setFacilitators] = useState<Array<{ id: string; name: string }>>([])
 
   useEffect(() => { window.scrollTo(0, 0); loadCursos() }, [categoria, nivel])
-  useEffect(() => { getFacilitatorsCached().then(setFacilitators).catch(() => setFacilitators([])) }, [])
 
   const loadCursos = async () => {
     setLoading(true)
@@ -113,7 +110,7 @@ export function CatalogoCursosPage() {
               <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {cursos.map((curso, i) => (
                   <FadeIn key={curso.id} delay={i * 0.1} direction="up" distance={40}>
-                    <CursoCard curso={curso} facilitators={facilitators} />
+                    <CursoCard curso={curso} />
                   </FadeIn>
                 ))}
               </div>
@@ -125,8 +122,8 @@ export function CatalogoCursosPage() {
   )
 }
 
-function CursoCard({ curso, facilitators }: { curso: Curso; facilitators: Array<{ id: string; name: string }> }) {
-  const facilitadorNombre = resolveFacilitatorName(curso.facilitadorId, facilitators)
+function CursoCard({ curso }: { curso: Curso }) {
+  const facilitadorNombre = curso.facilitadorNombre
   const cuposRestantes = curso.cupoMaximo - curso.inscritos
   const porcentaje = (curso.inscritos / curso.cupoMaximo) * 100
 

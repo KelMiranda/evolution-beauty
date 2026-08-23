@@ -2,20 +2,23 @@ import pg from 'pg';
 import bcrypt from 'bcryptjs';
 import 'dotenv/config';
 
+import { ensureDatabase } from '../src/lib/server/bootstrap.ts';
+import { getRequiredAdminCredentials } from './seed-credentials.ts';
+
 const { Pool } = pg;
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
 });
 
-async function seed() {
+export async function seed() {
   console.log('🌱 Starting seed...\n');
+  await ensureDatabase();
   const client = await pool.connect();
 
   try {
     // Create or refresh admin user from env credentials
-    const adminEmail = process.env.INITIAL_ADMIN_EMAIL ?? 'admin@example.com';
-    const adminPassword = process.env.INITIAL_ADMIN_PASSWORD ?? 'CHANGE_ME';
+    const { email: adminEmail, password: adminPassword } = getRequiredAdminCredentials(process.env);
 
     const passwordHash = await bcrypt.hash(adminPassword, 10);
 
@@ -216,11 +219,10 @@ async function seed() {
     }
 
     console.log(`\n🎉 Seed complete! ${inserted} courses added.`);
-    console.log(`\n📧 Admin: ${adminEmail} / ${adminPassword}`);
-        console.log(`📧 Facilitator: ${facilitatorEmail} / ${facilitatorPassword}`);
+    console.log(`\n📧 Admin user ensured: ${adminEmail}`);
+    console.log(`📧 Facilitator user ensured: ${facilitatorEmail}`);
   } finally {
     client.release();
-    await pool.end();
   }
 }
 

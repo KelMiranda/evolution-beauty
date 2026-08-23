@@ -11,6 +11,24 @@ const ALLOWED_DEV_ORIGINS = new Set([
 // to climb back to the dist root before entering the client directory.
 const SPA_INDEX = fileURLToPath(new URL('../../../client/index.html', import.meta.url));
 
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+// Browsers set one of these (possibly with parameters such as `boundary=`)
+// for HTML form submissions. A legitimate JSON API request will always
+// use `application/json` (or a fetch-initiated request with no body,
+// which the same-origin check covers).
+const FORM_CONTENT_TYPE_PREFIXES = [
+  'application/x-www-form-urlencoded',
+  'multipart/form-data',
+  'text/plain',
+] as const;
+
+function isFormLikeContentType(contentType: string): boolean {
+  for (const prefix of FORM_CONTENT_TYPE_PREFIXES) {
+    if (contentType.startsWith(prefix)) return true;
+  }
+  return false;
+}
+
 function applyCorsHeaders(response: Response, request: Request): Response {
   const origin = request.headers.get('origin');
 
@@ -28,19 +46,75 @@ function handleCorsPreflight(request: Request): Response {
   return applyCorsHeaders(new Response(null, { status: 204 }), request);
 }
 
+function isSameOriginRequest(request: Request): boolean {
+  const origin = request.headers.get('origin');
+  if (!origin) return false;
+  try {
+    const originUrl = new URL(origin);
+    return originUrl.origin === new URL(request.url).origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Strict CSRF guard for unsafe methods.
+ *
+ * Replaces the over-aggressive Astro 7 default CSRF middleware (see
+ * `astro.config.mjs`) with a permissive-but-safe equivalent:
+ *
+ *   - Same-origin requests (Origin header matches the request host) are
+ *     always allowed. This covers the SPA frontend served from the same
+ *     Astro origin and same-origin tooling.
+ *   - Cross-origin requests with a Content-Type that is NOT a browser
+ *     form submission (`application/json`, `text/xml`, etc.) are allowed.
+ *     The SPA's `fetch` calls always send `application/json` and Node/Go
+ *     clients rely on `Content-Type: application/json` as well.
+ *   - Cross-origin requests with a form-like Content-Type
+ *     (`application/x-www-form-urlencoded`, `multipart/form-data`,
+ *     `text/plain`) are rejected with 403. These are the only payloads
+ *     a browser can submit cross-origin without a CORS preflight, so
+ *     rejecting them stops the classic CSRF attack vector.
+ *
+ * The primary CSRF defense for this app is the session cookie's
+ * `SameSite=Lax` attribute, which keeps the browser from sending the
+ * cookie on cross-origin submissions. This guard is defense-in-depth
+ * for the case where a browser allows a form submission through despite
+ * SameSite. Authorization (which actions a user can perform) is still
+ * enforced by the per-route `getCurrentUser` and permission checks.
+ */
+function enforceCsrfGuard(request: Request): Response | null {
+  if (SAFE_METHODS.has(request.method)) return null;
+
+  const isSameOrigin = isSameOriginRequest(request);
+  if (isSameOrigin) return null;
+
+  const contentType = request.headers.get('content-type')?.toLowerCase() ?? '';
+  if (!contentType) return null;
+  if (!isFormLikeContentType(contentType)) return null;
+
+  return new Response(
+    `Cross-site ${request.method} form submissions are forbidden`,
+    { status: 403 },
+  );
+}
+
 export const onRequest = defineMiddleware(async (context, next) => {
-  const url = new URL(context.request.url);
+  const request = context.request;
+  const url = new URL(request.url);
   const isApiRequest = url.pathname.startsWith('/api');
 
-  if (isApiRequest && context.request.method === 'OPTIONS') {
-    return handleCorsPreflight(context.request);
+  if (isApiRequest && request.method === 'OPTIONS') {
+    return handleCorsPreflight(request);
   }
 
   if (isApiRequest) {
-    return applyCorsHeaders(await next(), context.request);
+    const csrfResponse = enforceCsrfGuard(request);
+    if (csrfResponse) return csrfResponse;
+    return applyCorsHeaders(await next(), request);
   }
 
-  if (context.request.method !== 'GET') {
+  if (request.method !== 'GET') {
     return new Response('Method Not Allowed', {
       status: 405,
       headers: { Allow: 'GET' },
@@ -52,7 +126,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   // to `/#/registro` so the SPA can read it. For the root path, we serve
   // the SPA directly (no redirect needed).
   if (url.pathname !== '/') {
-    const target = new URL(url.pathname + url.search, context.request.url);
+    const target = new URL('/', request.url);
     target.hash = url.pathname + url.search;
     return Response.redirect(target.toString(), 302);
   }
