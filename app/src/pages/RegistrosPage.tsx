@@ -35,9 +35,10 @@ export function RegistrosPage() {
   const [editError, setEditError] = useState<string | null>(null)
 
   const { registros, total, loading, refetch } = useRegistros({
-  search: search || undefined,
-  departamento: filters.departamento || undefined,
-  estado: filters.estado || undefined,
+   search: search || undefined,
+   departamento: filters.departamento || undefined,
+   funcion: filters.funcion || undefined,
+   estado: filters.estado || undefined,
   page,
   limit: 10,
 })
@@ -47,6 +48,7 @@ export function RegistrosPage() {
   const handleExport = () => downloadParticipantsXlsx({
     search: search || undefined,
     departamento: filters.departamento || undefined,
+    funcion: filters.funcion || undefined,
     estado: filters.estado || undefined,
   })
   const startEdit = (r: Registro) => {

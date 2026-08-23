@@ -62,7 +62,7 @@ export const PATCH: APIRoute = async ({ params, request, cookies }) => {
   const parsed = coursePatchSchema.safeParse(body);
 
   if (!parsed.success) {
-    return new Response(JSON.stringify({ error: 'Datos inválidos', details: parsed.error.flatten() }), {
+    return new Response(JSON.stringify({ error: 'validation_failed', issues: parsed.error.issues }), {
       status: 400,
       headers: { 'Content-Type': 'application/json' },
     });

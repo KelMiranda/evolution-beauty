@@ -55,6 +55,7 @@ export interface Curso {
   cupoMaximo: number
   inscritos: number
   facilitadorId?: string
+  facilitadorNombre?: string
   instructor: string
   instructorBio: string
   estado: 'abierto' | 'lleno' | 'en_curso' | 'finalizado' | 'proximamente'

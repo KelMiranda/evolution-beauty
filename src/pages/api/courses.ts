@@ -61,7 +61,7 @@ export const POST: APIRoute = async ({ request, cookies }) => {
   const parsed = courseSubmissionSchema.safeParse(body);
 
   if (!parsed.success) {
-    return new Response(JSON.stringify({ error: 'Datos inválidos', details: parsed.error.flatten() }), {
+    return new Response(JSON.stringify({ error: 'validation_failed', issues: parsed.error.issues }), {
       status: 400,
       headers: { 'Content-Type': 'application/json' },
     });

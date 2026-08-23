@@ -5,11 +5,7 @@ import type { Registro } from '@/types';
 /**
  * Coverage for the dashboard Facilitadores panel split.
  *
- * `splitFacilitadores` is the pure helper that drives the two sub-tables
- * (linked vs unlinked) on `DashboardPage`. It must filter by the canonical
- * PR2 role `'Facilitador'`, fall back to lowercase `'facilitador'` for
- * legacy admin rows, and partition on `courseId` truthiness — anything
- * with a `courseId` lands in `linked`, anything without in `unlinked`.
+ * `splitFacilitadores` is the pure helper that drives the two sub-tables.
  */
 function makeRegistro(overrides: Partial<Registro>): Registro {
   return {
@@ -58,6 +54,25 @@ describe('splitFacilitadores', () => {
     ]);
     expect(result.linked.map(r => r.id)).toEqual(['1']);
     expect(result.unlinked.map(r => r.id)).toEqual(['2']);
+  });
+
+  it('links by course facilitator/user id, not the participant row id', () => {
+    const result = splitFacilitadores([
+      makeRegistro({ id: 'participant-42', funcion: 'Facilitador', facilitatorId: 'user-7' }),
+      makeRegistro({ id: 'participant-99', funcion: 'Facilitador', facilitatorId: 'user-8' }),
+    ], [{ id: 'course-1', facilitatorId: 'user-7' }]);
+
+    expect(result.linked.map(r => r.id)).toEqual(['participant-42']);
+    expect(result.unlinked.map(r => r.id)).toEqual(['participant-99']);
+  });
+
+  it('links against the backend course facilitator_id while participant id differs', () => {
+    const result = splitFacilitadores([
+      makeRegistro({ id: 'participant-17', funcion: 'Facilitador', facilitatorId: '42' }),
+    ], [{ id: 9, facilitator_id: 42 }]);
+
+    expect(result.linked.map(r => r.id)).toEqual(['participant-17']);
+    expect(result.unlinked).toEqual([]);
   });
 
   it('also matches lowercase "facilitador" (legacy admin rows)', () => {

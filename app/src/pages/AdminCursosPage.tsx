@@ -1,12 +1,45 @@
-import { useState, useEffect } from 'react'
-import { getCursos, deleteCurso, createCurso, updateCurso, reverseGeocode } from '@/services/api'
+import { useState, useEffect, useMemo, useRef } from 'react'
+import { getCursos, deleteCurso, createCurso, updateCurso, reverseGeocode, forwardGeocode, ValidationApiError, getFacilitators, getLegacyFacilitators, promoteFacilitatorParticipant } from '@/services/api'
+
+const COURSE_FIELD_LABELS: Record<string, string> = {
+  name: 'Nombre del curso', description: 'Descripción', category: 'Categoría', level: 'Nivel',
+  facilitatorId: 'Facilitador', instructor: 'Instructor', instructorBio: 'Biografía del instructor',
+  price: 'Precio', priceOriginal: 'Precio original', image: 'Imagen', fechaInicio: 'Fecha de inicio',
+  fechaFin: 'Fecha de fin', horario: 'Horario', ubicacion: 'Ubicación', departamento: 'Departamento',
+  municipio: 'Municipio', lat: 'Latitud', lng: 'Longitud', cupoMaximo: 'Cupo máximo', estado: 'Estado', tags: 'Etiquetas',
+}
+const COURSE_VALIDATED_FIELDS = ['nombre', 'descripcion', 'categoria', 'fechaInicio', 'fechaFin', 'lat', 'lng'] as const
+function validCoordinates(lat: number, lng: number) { return Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 }
+function validateCourseFields(form: typeof emptyCurso, latInput: string, lngInput: string): Record<string, string> {
+  const errors: Record<string, string> = {}
+  if (!form.nombre.trim()) errors.nombre = 'El nombre es obligatorio.'
+  if (!form.descripcion.trim()) errors.descripcion = 'La descripción es obligatoria.'
+  else if (form.descripcion.trim().length < 10) errors.descripcion = 'La descripción debe tener al menos 10 caracteres'
+  if (!form.categoria.trim()) errors.categoria = 'Seleccioná una categoría.'
+  if (!form.fechaInicio) errors.fechaInicio = 'La fecha de inicio es obligatoria.'
+  if (!form.fechaFin) errors.fechaFin = 'La fecha de fin es obligatoria.'
+  if (form.fechaInicio && form.fechaFin && form.fechaFin < form.fechaInicio) errors.fechaFin = 'La fecha fin no puede ser anterior a la fecha de inicio.'
+  const hasLat = latInput.trim() !== '', hasLng = lngInput.trim() !== ''
+  if (hasLat !== hasLng) { errors.lat = 'Ingresá latitud y longitud juntas.'; errors.lng = 'Ingresá latitud y longitud juntas.' }
+  else if (hasLat && !validCoordinates(Number(latInput), Number(lngInput))) { errors.lat = 'La latitud debe estar entre -90 y 90.'; errors.lng = 'La longitud debe estar entre -180 y 180.' }
+  return errors
+}
+
+export function formatCourseValidationIssues(issues: ValidationApiError['issues']): string {
+  return issues.map(issue => {
+    const field = issue.path.length > 0 ? String(issue.path[0]) : ''
+    const label = COURSE_FIELD_LABELS[field] ?? (field ? field : 'Formulario')
+    return `${label}: ${issue.message}`
+  }).join(' ')
+}
 import { AnimatedSection } from '@/components/AnimatedSection'
 import {
   Plus, Search, Pencil, Trash2, X, MapPin, Loader
 } from 'lucide-react'
 import type { Curso } from '@/types'
 import { elSalvadorDepartments, municipalitiesByDepartment } from '@/lib/geo'
-import { getFacilitatorsCached, resolveFacilitatorName } from '@/lib/facilitators'
+import { resolveFacilitatorName } from '@/lib/facilitators'
+import { CourseLocationMap } from '@/components/CourseLocationMap'
 
 const emptyCurso: Omit<Curso, 'id' | 'inscritos' | 'fechaRegistro'> = {
   nombre: '', descripcion: '', categoria: 'Colorimetría', nivel: 'Básico',
@@ -29,9 +62,36 @@ export function AdminCursosPage() {
   const [latInput, setLatInput] = useState('')
   const [lngInput, setLngInput] = useState('')
   const [facilitators, setFacilitators] = useState<Array<{ id: string; name: string }>>([])
+  const [legacyFacilitators, setLegacyFacilitators] = useState<Array<{ id: number; full_name: string; email: string | null }>>([])
+  const [submitError, setSubmitError] = useState('')
+  const [touched, setTouched] = useState<Record<string, boolean>>({})
+  const formRef = useRef<HTMLFormElement>(null)
+
+  const fieldErrors = useMemo(() => validateCourseFields(form, latInput, lngInput), [form, latInput, lngInput])
+  const mapCoordinates = useMemo(() => {
+    const lat = Number(latInput)
+    const lng = Number(lngInput)
+    return validCoordinates(lat, lng) ? { lat, lng } : null
+  }, [latInput, lngInput])
 
   useEffect(() => { load() }, [search])
-  useEffect(() => { getFacilitatorsCached().then(setFacilitators).catch(() => setFacilitators([])) }, [])
+  useEffect(() => {
+    Promise.all([getFacilitators(), getLegacyFacilitators()]).then(([current, legacy]) => {
+      setFacilitators(current)
+      setLegacyFacilitators(legacy)
+    }).catch(() => { setFacilitators([]); setLegacyFacilitators([]) })
+  }, [])
+
+  const enableLegacyFacilitator = async (participantId: number) => {
+    try {
+      await promoteFacilitatorParticipant(participantId)
+      const [current, legacy] = await Promise.all([getFacilitators(), getLegacyFacilitators()])
+      setFacilitators(current)
+      setLegacyFacilitators(legacy)
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'No se pudo habilitar el facilitador.')
+    }
+  }
 
   const load = async () => {
     setLoading(true)
@@ -48,6 +108,8 @@ export function AdminCursosPage() {
     setSelectedMun('')
     setLatInput('')
     setLngInput('')
+    setSubmitError('')
+    setTouched({})
     setShowModal(true)
   }
 
@@ -68,54 +130,124 @@ export function AdminCursosPage() {
     setSelectedMun(curso.municipio)
     setLatInput(curso.lat ? String(curso.lat) : '')
     setLngInput(curso.lng ? String(curso.lng) : '')
+    setSubmitError('')
+    setTouched({})
     setShowModal(true)
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (editing) {
-      await updateCurso(editing.id, form)
-    } else {
-      await createCurso(form)
+    setSubmitError('')
+    const submittedFormElement = formRef.current ?? (e.currentTarget as HTMLFormElement)
+    const submittedValue = (name: string, fallback: string) => {
+      const element = submittedFormElement.querySelector(`[name="${name}"]`) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null
+      return element ? element.value : fallback
     }
-    setShowModal(false)
-    load()
+    const submittedForm = {
+      ...form,
+      nombre: submittedValue('nombre', form.nombre),
+      descripcion: submittedValue('descripcion', form.descripcion),
+      fechaInicio: submittedValue('fechaInicio', form.fechaInicio),
+      fechaFin: submittedValue('fechaFin', form.fechaFin),
+      horario: submittedValue('horario', form.horario),
+      ubicacion: submittedValue('ubicacion', form.ubicacion),
+      departamento: submittedValue('departamento', selectedDept || form.departamento),
+      municipio: submittedValue('municipio', selectedMun || form.municipio),
+      instructor: submittedValue('instructor', form.instructor),
+      cupoMaximo: Number(submittedValue('cupoMaximo', String(form.cupoMaximo)).trim() || String(form.cupoMaximo)),
+    }
+    const facilitatorId = submittedValue('facilitadorId', form.facilitadorId ?? '')
+    const selectedFacilitator = facilitators.find(f => f.id === facilitatorId)
+    const instructor = selectedFacilitator?.name ?? submittedForm.instructor.trim()
+    setTouched(Object.fromEntries(COURSE_VALIDATED_FIELDS.map(field => [field, true])))
+    const submittedErrors = validateCourseFields(submittedForm, latInput, lngInput)
+    if (Object.keys(submittedErrors).length > 0) {
+      setSubmitError(Object.values(submittedErrors)[0])
+      return
+    }
+    const validationError = validateCourseForm(submittedForm, instructor)
+    if (validationError) {
+      setSubmitError(validationError)
+      return
+    }
+
+    const payload = { ...submittedForm, facilitadorId: facilitatorId || '', instructor, lat: latInput.trim() ? Number(latInput) : 0, lng: lngInput.trim() ? Number(lngInput) : 0 }
+    try {
+      if (editing) {
+        await updateCurso(editing.id, payload)
+      } else {
+        await createCurso(payload)
+      }
+      setShowModal(false)
+      load()
+    } catch (error: unknown) {
+      if (error instanceof ValidationApiError) {
+        setSubmitError(formatCourseValidationIssues(error.issues))
+      } else {
+        setSubmitError(error instanceof Error ? error.message : 'No se pudo guardar el curso. Intentá nuevamente.')
+      }
+    }
   }
 
   const detectLocation = async () => {
+    setSubmitError('')
+    const hasLat = latInput.trim() !== ''
+    const hasLng = lngInput.trim() !== ''
     const lat = parseFloat(latInput)
     const lng = parseFloat(lngInput)
-    if (isNaN(lat) || isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-      alert('Ingresá coordenadas válidas (lat: -90 a 90, lng: -180 a 180)')
+    if (hasLat !== hasLng || (hasLat && (isNaN(lat) || isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180))) {
+      setSubmitError('Ingresá coordenadas válidas (lat: -90 a 90, lng: -180 a 180) o dejá ambas vacías para buscar por dirección.')
       return
     }
     setLoadingGeo(true)
-    const result = await reverseGeocode(lat, lng)
-    setLoadingGeo(false)
-    if (!result) {
-      alert('No se pudo determinar la ubicación. Intentá con otras coordenadas.')
-      return
-    }
+    try {
+      let result
+      if (hasLat) {
+        result = await reverseGeocode(lat, lng)
+      } else if (navigator.geolocation) {
+        try {
+          const position = await new Promise<GeolocationPosition>((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 10000 }))
+          const currentLat = position.coords.latitude
+          const currentLng = position.coords.longitude
+          setLatInput(String(currentLat)); setLngInput(String(currentLng))
+          result = await reverseGeocode(currentLat, currentLng)
+        } catch {
+          const address = form.ubicacion.trim()
+          if (!address) { setSubmitError('No se pudo acceder a tu ubicación. Permití el acceso o ingresá una dirección para buscarla.'); return }
+          result = await forwardGeocode(address)
+        }
+      } else {
+        const address = form.ubicacion.trim()
+        if (!address) { setSubmitError('La geolocalización no está disponible. Ingresá una dirección para buscarla.'); return }
+        result = await forwardGeocode(address)
+      }
+      if (!result) { setSubmitError('No se encontró una ubicación para esos datos.'); return }
+       const resolvedLat = result.lat ?? lat
+       const resolvedLng = result.lng ?? lng
+       const resolvedAddress = result.ubicacion?.trim() || form.ubicacion.trim()
+      setLatInput(String(resolvedLat)); setLngInput(String(resolvedLng))
+      setTouched(previous => ({ ...previous, lat: true, lng: true }))
     // Check if the department is in our list
-    const deptMatch = elSalvadorDepartments.find(d => d.toLowerCase() === result.departamento.toLowerCase())
+     const deptMatch = elSalvadorDepartments.find(d => d.toLowerCase() === result.departamento?.toLowerCase())
     if (deptMatch) {
       setSelectedDept(deptMatch)
       const munList = municipalitiesByDepartment[deptMatch] ?? []
-      const munMatch = munList.find(m => m.toLowerCase() === result.municipio.toLowerCase())
+       const munMatch = munList.find(m => m.toLowerCase() === result.municipio?.toLowerCase())
       if (munMatch) {
         setSelectedMun(munMatch)
-        setForm(p => ({ ...p, departamento: deptMatch, municipio: munMatch, ubicacion: result.ubicacion, lat, lng }))
+          setForm(p => ({ ...p, departamento: deptMatch, municipio: munMatch, ubicacion: resolvedAddress, lat: resolvedLat, lng: resolvedLng }))
       } else {
         setSelectedMun('')
-        setForm(p => ({ ...p, departamento: deptMatch, municipio: '', ubicacion: result.ubicacion, lat, lng }))
+          setForm(p => ({ ...p, departamento: deptMatch, municipio: p.municipio, ubicacion: resolvedAddress, lat: resolvedLat, lng: resolvedLng }))
       }
     } else {
       // Department not recognized — still fill what we can
-      setSelectedDept('')
-      setSelectedMun('')
-      setForm(p => ({ ...p, departamento: '', municipio: '', ubicacion: result.ubicacion, lat, lng }))
-      alert(`Departamento "${result.departamento}" no encontrado en la lista de El Salvador. Seleccioná manualmente.`)
-    }
+        setForm(p => ({ ...p, ubicacion: resolvedAddress, lat: resolvedLat, lng: resolvedLng }))
+        if (result.departamento) setSubmitError(`Departamento "${result.departamento}" no encontrado en la lista. Seleccioná manualmente.`)
+      }
+    } catch (error) {
+      setSubmitError(error instanceof Error ? `No se pudo consultar la ubicación: ${error.message}` : 'No se pudo consultar la ubicación.')
+    } finally { setLoadingGeo(false) }
   }
 
   const handleDelete = async (id: string) => {
@@ -225,33 +357,40 @@ export function AdminCursosPage() {
 
       {/* Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-hidden" onClick={() => setShowModal(false)}>
-          <div className="bg-charcoal-light rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col border border-warm-tan/20 shadow-glow" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-start justify-center p-4 sm:items-center bg-black/60 backdrop-blur-sm" onClick={() => setShowModal(false)}>
+          <div data-lenis-prevent className="bg-charcoal-light rounded-2xl max-w-2xl w-full max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain border border-warm-tan/20 shadow-glow" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between px-6 py-4 border-b border-warm-tan/10 flex-shrink-0">
               <h3 className="font-display text-2xl text-ivory">{editing ? 'Editar curso' : 'Nuevo curso'}</h3>
               <button onClick={() => setShowModal(false)} className="p-1.5 rounded-lg hover:bg-charcoal text-warm-gray hover:text-ivory"><X className="w-5 h-5" /></button>
             </div>
 
-            <form id="curso-form" onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col overflow-hidden px-6 py-4 space-y-4">
-              <div className="flex-1 overflow-y-auto min-h-0 space-y-4 pr-1">
+            <form ref={formRef} id="curso-form" onSubmit={handleSubmit} className="px-6 py-4 space-y-4">
+              {submitError && <div role="alert" className="rounded-lg border border-error/30 bg-error/10 px-3 py-2 text-sm text-error">{submitError}</div>}
+              <div className="space-y-4">
                 <div className="grid md:grid-cols-2 gap-4">
-                  <Field label="Nombre" value={form.nombre} onChange={v => setForm(p => ({ ...p, nombre: v }))} required />
-                  <Field label="Categoría" value={form.categoria} onChange={v => setForm(p => ({ ...p, categoria: v }))} select options={['Colorimetría', 'Corte', 'Manicure', 'Maquillaje', 'Tratamientos', 'Barbería', 'Estilismo', 'Spa']} />
+                   <Field name="nombre" label="Nombre" value={form.nombre} onChange={v => setForm(p => ({ ...p, nombre: v }))} required error={touched.nombre ? fieldErrors.nombre : ''} onBlur={() => setTouched(p => ({ ...p, nombre: true }))} />
+                   <Field name="categoria" label="Categoría" value={form.categoria} onChange={v => setForm(p => ({ ...p, categoria: v }))} select required options={['', 'Colorimetría', 'Corte', 'Manicure', 'Maquillaje', 'Tratamientos', 'Barbería', 'Estilismo', 'Spa']} error={touched.categoria ? fieldErrors.categoria : ''} onBlur={() => setTouched(p => ({ ...p, categoria: true }))} />
                 </div>
-                <Field label="Facilitador" value={form.facilitadorId || ''} onChange={v => setForm(p => ({ ...p, facilitadorId: v }))} select options={['', ...facilitators.map(f => `${f.id}|${f.name}`)]} />
-                <Field label="Descripción" value={form.descripcion} onChange={v => setForm(p => ({ ...p, descripcion: v }))} textarea />
+                      <Field name="facilitadorId" label="Facilitador" value={form.facilitadorId || ''} onChange={v => setForm(p => ({ ...p, facilitadorId: v, instructor: resolveFacilitatorName(v, facilitators) || p.instructor }))} select options={['', ...facilitators.map(f => `${f.id}|${f.name}`)]} />
+                      {legacyFacilitators.length > 0 && <div className="text-xs text-warm-gray/70">
+                        Facilitadores existentes requieren habilitación para vincularse a cursos:
+                        {legacyFacilitators.map(f => <button type="button" key={f.id} className="ml-2 text-gold underline" onClick={() => enableLegacyFacilitator(f.id)}>
+                          Habilitar {f.full_name}
+                        </button>)}
+                      </div>}
+                 <Field name="descripcion" label="Descripción" value={form.descripcion} onChange={v => setForm(p => ({ ...p, descripcion: v }))} textarea required error={touched.descripcion ? fieldErrors.descripcion : ''} onBlur={() => setTouched(p => ({ ...p, descripcion: true }))} />
                 <div className="grid md:grid-cols-2 gap-4">
-                  <Field label="Nivel" value={form.nivel} onChange={v => setForm(p => ({ ...p, nivel: v }))} select options={['Básico', 'Intermedio', 'Avanzado']} />
-                  <Field label="Estado" value={form.estado} onChange={v => setForm(p => ({ ...p, estado: v as Curso['estado'] }))} select options={['abierto', 'lleno', 'en_curso', 'finalizado', 'proximamente']} />
+                  <Field label="Nivel" value={form.nivel} onChange={v => setForm(p => ({ ...p, nivel: v }))} select required options={['', 'Básico', 'Intermedio', 'Avanzado']} />
+                  <Field label="Estado" value={form.estado} onChange={v => setForm(p => ({ ...p, estado: v as Curso['estado'] }))} select required options={['', 'abierto', 'lleno', 'en_curso', 'finalizado', 'proximamente']} />
                 </div>
                 <div className="grid md:grid-cols-3 gap-4">
                   <Field label="Precio ($)" type="number" value={String(form.precio)} onChange={v => setForm(p => ({ ...p, precio: Number(v) }))} />
-                  <Field label="Cupo máximo" type="number" value={String(form.cupoMaximo)} onChange={v => setForm(p => ({ ...p, cupoMaximo: Number(v) }))} />
-                  <Field label="Horario" value={form.horario} onChange={v => setForm(p => ({ ...p, horario: v }))} />
+                   <Field name="cupoMaximo" label="Cupo máximo" type="number" value={String(form.cupoMaximo)} onChange={v => setForm(p => ({ ...p, cupoMaximo: Number(v) }))} required min={1} max={100} />
+                   <Field name="horario" label="Horario" value={form.horario} onChange={v => setForm(p => ({ ...p, horario: v }))} required />
                 </div>
                 <div className="grid md:grid-cols-2 gap-4">
-                  <Field label="Fecha inicio" type="date" value={form.fechaInicio} onChange={v => setForm(p => ({ ...p, fechaInicio: v }))} />
-                  <Field label="Fecha fin" type="date" value={form.fechaFin} onChange={v => setForm(p => ({ ...p, fechaFin: v }))} />
+                   <Field name="fechaInicio" label="Fecha inicio" type="date" value={form.fechaInicio} onChange={v => setForm(p => ({ ...p, fechaInicio: v }))} required error={touched.fechaInicio ? fieldErrors.fechaInicio : ''} onBlur={() => setTouched(p => ({ ...p, fechaInicio: true }))} />
+                   <Field name="fechaFin" label="Fecha fin" type="date" value={form.fechaFin} onChange={v => setForm(p => ({ ...p, fechaFin: v }))} required error={touched.fechaFin ? fieldErrors.fechaFin : ''} onBlur={() => setTouched(p => ({ ...p, fechaFin: true }))} />
                 </div>
                 <Field label="URL imagen" value={form.imagen} onChange={v => setForm(p => ({ ...p, imagen: v }))} placeholder="https://..." />
 
@@ -270,10 +409,13 @@ export function AdminCursosPage() {
                         type="number"
                         step="any"
                         value={latInput}
-                        onChange={e => setLatInput(e.target.value)}
+                         onChange={e => { setLatInput(e.target.value); setTouched(p => ({ ...p, lat: true })) }}
+                         onBlur={() => setTouched(p => ({ ...p, lat: true }))}
+                         aria-invalid={Boolean(touched.lat && fieldErrors.lat)} aria-describedby="lat-error"
                         placeholder="ej: 13.6929"
-                        className="mt-1 w-full px-3 py-2 bg-charcoal border border-warm-tan/20 rounded-lg text-sm text-ivory placeholder:text-warm-gray/40 focus:outline-none focus:border-gold/50"
+                         className={`mt-1 w-full px-3 py-2 bg-charcoal rounded-lg text-sm text-ivory placeholder:text-warm-gray/40 focus:outline-none focus:border-gold/50 ${touched.lat && fieldErrors.lat ? 'border-error' : touched.lat ? 'border-success' : 'border-warm-tan/20'}`}
                       />
+                      {touched.lat && fieldErrors.lat && <p id="lat-error" className="mt-1 text-xs text-error">{fieldErrors.lat}</p>}
                     </div>
                     <div>
                       <label className="text-[10px] text-warm-gray/70">Longitud</label>
@@ -281,10 +423,13 @@ export function AdminCursosPage() {
                         type="number"
                         step="any"
                         value={lngInput}
-                        onChange={e => setLngInput(e.target.value)}
+                         onChange={e => { setLngInput(e.target.value); setTouched(p => ({ ...p, lng: true })) }}
+                         onBlur={() => setTouched(p => ({ ...p, lng: true }))}
+                         aria-invalid={Boolean(touched.lng && fieldErrors.lng)} aria-describedby="lng-error"
                         placeholder="ej: -89.2182"
-                        className="mt-1 w-full px-3 py-2 bg-charcoal border border-warm-tan/20 rounded-lg text-sm text-ivory placeholder:text-warm-gray/40 focus:outline-none focus:border-gold/50"
+                         className={`mt-1 w-full px-3 py-2 bg-charcoal rounded-lg text-sm text-ivory placeholder:text-warm-gray/40 focus:outline-none focus:border-gold/50 ${touched.lng && fieldErrors.lng ? 'border-error' : touched.lng ? 'border-success' : 'border-warm-tan/20'}`}
                       />
+                      {touched.lng && fieldErrors.lng && <p id="lng-error" className="mt-1 text-xs text-error">{fieldErrors.lng}</p>}
                     </div>
                     <div className="flex items-end">
                       <button
@@ -301,17 +446,21 @@ export function AdminCursosPage() {
 
                   {/* Ubicación fillable */}
                   <Field
+                    name="ubicacion"
                     label="Dirección / Descripción"
                     value={form.ubicacion}
                     onChange={v => setForm(p => ({ ...p, ubicacion: v }))}
-                    placeholder="ej: Centro de Capacitación ACOES, San Salvador"
-                  />
+                    placeholder="ej: Centro de Capacitación ACOES, San Salvador" required
+                   />
+
+                    <CourseLocationMap coordinates={mapCoordinates} onChange={(lat, lng) => { setLatInput(String(lat)); setLngInput(String(lng)); setTouched(p => ({ ...p, lat: true, lng: true })) }} />
 
                   {/* Departamento / Municipio */}
                   <div className="grid md:grid-cols-2 gap-3">
                     <div>
                       <label className="text-[10px] text-warm-gray uppercase tracking-wider">Departamento</label>
-                      <select
+                       <select
+                         name="departamento"
                         value={selectedDept}
                         onChange={e => { setSelectedDept(e.target.value); setSelectedMun(''); setForm(p => ({ ...p, departamento: e.target.value, municipio: '' })); }}
                         className="mt-1 w-full px-3 py-2 bg-charcoal border border-warm-tan/20 rounded-lg text-sm text-ivory focus:outline-none focus:border-gold/50 appearance-none"
@@ -322,7 +471,8 @@ export function AdminCursosPage() {
                     </div>
                     <div>
                       <label className="text-[10px] text-warm-gray uppercase tracking-wider">Municipio</label>
-                      <select
+                       <select
+                         name="municipio"
                         value={selectedMun}
                         onChange={e => { setSelectedMun(e.target.value); setForm(p => ({ ...p, municipio: e.target.value })); }}
                         className="mt-1 w-full px-3 py-2 bg-charcoal border border-warm-tan/20 rounded-lg text-sm text-ivory focus:outline-none focus:border-gold/50 appearance-none"
@@ -334,7 +484,7 @@ export function AdminCursosPage() {
                   </div>
                 </div>
                 <div className="grid md:grid-cols-2 gap-4">
-                  <Field label="Instructor" value={form.instructor} onChange={v => setForm(p => ({ ...p, instructor: v }))} />
+                   <Field name="instructor" label="Instructor" value={form.instructor} onChange={v => setForm(p => ({ ...p, instructor: v }))} required />
                   <Field label="Bio instructor" value={form.instructorBio} onChange={v => setForm(p => ({ ...p, instructorBio: v }))} />
                 </div>
 
@@ -374,6 +524,18 @@ export function AdminCursosPage() {
   )
 }
 
+function validateCourseForm(form: typeof emptyCurso, instructor: string): string {
+  if (!form.descripcion.trim()) return 'La descripción es obligatoria.'
+  if (!instructor.trim()) return 'Seleccioná un facilitador existente o ingresá un instructor.'
+  if (!form.fechaInicio || !form.fechaFin) return 'Las fechas de inicio y fin son obligatorias.'
+  if (form.fechaFin < form.fechaInicio) return 'La fecha fin no puede ser anterior a la fecha de inicio.'
+  if (!form.horario.trim()) return 'El horario es obligatorio.'
+  if (!form.ubicacion.trim()) return 'La ubicación es obligatoria.'
+  if (!form.categoria.trim() || !form.nivel.trim() || !form.estado.trim()) return 'Completá categoría, nivel y estado.'
+  if (!Number.isInteger(form.cupoMaximo) || form.cupoMaximo < 1 || form.cupoMaximo > 100) return 'El cupo máximo debe ser un número entero entre 1 y 100.'
+  return ''
+}
+
 function StatusBadge({ estado }: { estado: Curso['estado'] }) {
   const styles: Record<string, string> = {
     abierto: 'bg-success/10 text-success',
@@ -385,24 +547,27 @@ function StatusBadge({ estado }: { estado: Curso['estado'] }) {
   return <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-medium ${styles[estado] || ''}`}>{estado.replace('_', ' ')}</span>
 }
 
-function Field({ label, value, onChange, type = 'text', textarea, select, options, placeholder, required }: {
-  label: string; value: string; onChange: (v: string) => void; type?: string; textarea?: boolean; select?: boolean; options?: string[]; placeholder?: string; required?: boolean
+function Field({ name, label, value, onChange, type = 'text', textarea, select, options, placeholder, required, min, max, error, onBlur }: {
+  name?: string; label: string; value: string; onChange: (v: string) => void; type?: string; textarea?: boolean; select?: boolean; options?: string[]; placeholder?: string; required?: boolean; min?: number; max?: number; error?: string; onBlur?: () => void
 }) {
+  const describedBy = error ? `${name ?? label.toLowerCase().replaceAll(' ', '-')}-error` : undefined
+  const classes = `mt-1.5 w-full px-4 py-2.5 bg-charcoal rounded-lg text-sm text-ivory placeholder:text-warm-gray focus:outline-none focus:border-gold/50 ${error ? 'border border-error' : 'border border-warm-tan/20'}`
   return (
     <div>
-      <label className="text-[10px] text-warm-gray uppercase tracking-wider">{label}{required && ' *'}</label>
+      <label htmlFor={name} className="text-[10px] text-warm-gray uppercase tracking-wider">{label}{required && ' *'}</label>
       {textarea ? (
-        <textarea value={value} onChange={e => onChange(e.target.value)} rows={3} className="mt-1.5 w-full px-4 py-2.5 bg-charcoal border border-warm-tan/20 rounded-lg text-sm text-ivory placeholder:text-warm-gray focus:outline-none focus:border-gold/50 resize-none" />
+        <textarea id={name} name={name} required={required} value={value} onChange={e => onChange(e.target.value)} onBlur={onBlur} aria-invalid={Boolean(error)} aria-describedby={describedBy} rows={3} className={`${classes} resize-none`} />
       ) : select ? (
-        <select value={value} onChange={e => onChange(e.target.value)} className="mt-1.5 w-full px-4 py-2.5 bg-charcoal border border-warm-tan/20 rounded-lg text-sm text-ivory focus:outline-none focus:border-gold/50 appearance-none">
+        <select id={name} name={name} required={required} value={value} onChange={e => onChange(e.target.value)} onBlur={onBlur} aria-invalid={Boolean(error)} aria-describedby={describedBy} className={`${classes} appearance-none`}>
           {options?.map(o => {
             const [rawValue, rawLabel] = o.includes('|') ? o.split('|', 2) : [o, o]
             return <option key={rawValue || rawLabel} value={rawValue}>{rawLabel || rawValue || '—'}</option>
           })}
         </select>
       ) : (
-        <input type={type} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} className="mt-1.5 w-full px-4 py-2.5 bg-charcoal border border-warm-tan/20 rounded-lg text-sm text-ivory placeholder:text-warm-gray focus:outline-none focus:border-gold/50" />
+        <input id={name} name={name} required={required} min={min} max={max} type={type} value={value} onChange={e => onChange(e.target.value)} onBlur={onBlur} aria-invalid={Boolean(error)} aria-describedby={describedBy} placeholder={placeholder} className={classes} />
       )}
+      {error && <p id={describedBy} className="mt-1 text-xs text-error">{error}</p>}
     </div>
   )
 }

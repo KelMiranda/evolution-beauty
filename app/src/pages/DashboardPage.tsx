@@ -35,21 +35,22 @@ export function DashboardPage() {
   const { registros, total, loading } = useRegistros({
     search: search || undefined,
     departamento: filters.departamento || undefined,
+    funcion: filters.funcion || undefined,
     estado: filters.estado || undefined,
     page,
     limit: 10,
   })
+  const { registros: facilitatorRegistros } = useRegistros({ page: 1, limit: 1000 })
 
   const totalPages = Math.max(1, Math.ceil(total / 10))
   const selectedData = registros.find(r => r.id === selectedRegistro)
 
   /**
    * Facilitador split for the dashboard panel — both buckets are filtered
-   * from `registros` via the pure `splitFacilitadores` helper (see
-   * `app/src/utils/facilitadores.ts` for the canonical role filter and
-   * `courseId` truthiness semantics).
+   * from a larger, dashboard-only participant fetch so pagination remains
+   * unchanged for the main participant table.
    */
-  const { linked: facilitatorsLinked, unlinked: facilitatorsUnlinked } = splitFacilitadores(registros)
+  const { linked: facilitatorsLinked, unlinked: facilitatorsUnlinked } = splitFacilitadores(facilitatorRegistros, courses)
 
   /** Map of `courseId -> course name` for joining facilitator rows to course titles. */
   const courseNameById = new Map(courses.map(c => [String(c.id), c.name] as const))
@@ -59,7 +60,7 @@ export function DashboardPage() {
   }, [])
 
   const handleExport = () => {
-    downloadParticipantsXlsx({ search: search || undefined, departamento: filters.departamento || undefined, estado: filters.estado || undefined, page, limit: 10 })
+    downloadParticipantsXlsx({ search: search || undefined, departamento: filters.departamento || undefined, funcion: filters.funcion || undefined, estado: filters.estado || undefined, page, limit: 10 })
   }
 
   const ensureLink = async (courseId: string) => {
@@ -257,7 +258,9 @@ export function DashboardPage() {
                       <p className="text-[11px] text-warm-gray/50">{r.dui}</p>
                     </td>
                     <td className="px-4 py-3.5 text-sm text-ivory/80">
-                      {(r.courseId && courseNameById.get(r.courseId)) || <span className="text-warm-gray/40 text-[11px]">Curso no encontrado</span>}
+                       {(r.courseId && courseNameById.get(r.courseId)) ||
+                          courses.find(course => String(course.facilitator_id) === String(r.facilitatorId))?.name ||
+                         <span className="text-warm-gray/40 text-[11px]">Curso no encontrado</span>}
                     </td>
                     <td className="px-4 py-3.5">
                       <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-medium ${r.estado === 'activo' ? 'bg-success/10 text-success' : r.estado === 'pendiente' ? 'bg-gold/10 text-gold' : 'bg-warm-tan/10 text-warm-gray'}`}>{r.estado}</span>

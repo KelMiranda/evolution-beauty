@@ -6,35 +6,35 @@
 
 @layer base {
   :root {
-    /* Premium Dark Palette: Charcoal + Marfil + Dorado */
-    --background: 30 6% 10%;          /* #1C1917 - Charcoal */
-    --foreground: 40 20% 97%;         /* #FAF8F5 - Marfil */
-    --card: 30 8% 13%;                /* #23201E - Dark surface */
-    --card-foreground: 40 20% 97%;
-    --popover: 30 8% 13%;
-    --popover-foreground: 40 20% 97%;
-    --primary: 42 50% 54%;            /* #C9A84C - Gold */
-    --primary-foreground: 30 6% 10%;
-    --secondary: 30 6% 16%;           /* #2A2624 */
-    --secondary-foreground: 40 20% 97%;
-    --muted: 30 5% 20%;
-    --muted-foreground: 35 10% 55%;
-    --accent: 42 50% 54%;
-    --accent-foreground: 30 6% 10%;
+    /* Updated premium palette: deep brown + gold + warm ivory */
+    --background: 24 14% 15%;         /* #29231F */
+    --foreground: 38 37% 95%;         /* #F5F1EA */
+    --card: 24 13% 19%;               /* #332C27 */
+    --card-foreground: 38 37% 95%;
+    --popover: 24 13% 19%;
+    --popover-foreground: 38 37% 95%;
+    --primary: 44 64% 61%;            /* #DDBB59 */
+    --primary-foreground: 24 14% 15%;
+    --secondary: 22 15% 26%;          /* #453B34 */
+    --secondary-foreground: 38 37% 95%;
+    --muted: 24 13% 19%;
+    --muted-foreground: 31 14% 72%;   /* #C3BBB1 */
+    --accent: 44 64% 61%;
+    --accent-foreground: 24 14% 15%;
     --destructive: 0 60% 45%;
-    --destructive-foreground: 40 20% 97%;
-    --border: 30 6% 20%;
-    --input: 30 6% 16%;
-    --ring: 42 50% 54%;
+    --destructive-foreground: 38 37% 95%;
+    --border: 22 15% 26%;
+    --input: 24 13% 19%;
+    --ring: 44 64% 61%;
     --radius: 0.75rem;
-    --sidebar-background: 30 6% 8%;
-    --sidebar-foreground: 40 20% 97%;
-    --sidebar-primary: 42 50% 54%;
-    --sidebar-primary-foreground: 30 6% 10%;
-    --sidebar-accent: 30 6% 14%;
-    --sidebar-accent-foreground: 40 20% 97%;
-    --sidebar-border: 30 6% 18%;
-    --sidebar-ring: 42 50% 54%;
+    --sidebar-background: 24 14% 15%;
+    --sidebar-foreground: 38 37% 95%;
+    --sidebar-primary: 44 64% 61%;
+    --sidebar-primary-foreground: 24 14% 15%;
+    --sidebar-accent: 24 13% 19%;
+    --sidebar-accent-foreground: 38 37% 95%;
+    --sidebar-border: 22 15% 26%;
+    --sidebar-ring: 44 64% 61%;
   }
 }
 
@@ -78,20 +78,20 @@
   height: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: #1C1917;
+  background: hsl(var(--background));
 }
 ::-webkit-scrollbar-thumb {
-  background: #3A3530;
+  background: hsl(var(--secondary));
   border-radius: 10px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #C9A84C;
+  background: hsl(var(--primary));
 }
 
 /* Selection */
 ::selection {
-  background: rgba(201, 168, 76, 0.3);
-  color: #FAF8F5;
+  background: hsl(var(--primary) / 0.3);
+  color: hsl(var(--foreground));
 }
 
 /* Smooth transitions for all interactive elements */
@@ -114,7 +114,7 @@ button, a, input, select, textarea {
   100% { background-position: 200% 0; }
 }
 .animate-shimmer {
-  background: linear-gradient(90deg, transparent 25%, rgba(201,168,76,0.05) 50%, transparent 75%);
+  background: linear-gradient(90deg, transparent 25%, hsl(var(--primary) / 0.05) 50%, transparent 75%);
   background-size: 200% 100%;
   animation: shimmer 2s ease-in-out infinite;
 }

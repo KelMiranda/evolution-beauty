@@ -69,6 +69,7 @@ export type Course = {
   category: string;
   level: string;
   facilitator_id: number | null;
+  facilitator_name: string | null;
   instructor: string;
   instructor_bio: string | null;
   price: number;

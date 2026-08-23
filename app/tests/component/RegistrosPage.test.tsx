@@ -4,6 +4,7 @@ import { RegistrosPage } from '@/pages/RegistrosPage'
 
 const mocks = vi.hoisted(() => ({
   refetch: vi.fn(),
+  useRegistros: vi.fn(),
   updateRegistro: vi.fn(),
   updateRegistroLifecycle: vi.fn(),
   registro: {
@@ -34,7 +35,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/components/animations', () => ({ FadeIn: ({ children }: { children: React.ReactNode }) => children }))
 vi.mock('@/hooks/useRegistros', () => ({
-  useRegistros: () => ({ registros: [mocks.registro], total: 1, loading: false, refetch: mocks.refetch }),
+  useRegistros: mocks.useRegistros,
 }))
 vi.mock('@/services/api', () => ({
   downloadParticipantsXlsx: vi.fn(),
@@ -47,6 +48,15 @@ vi.mock('@/services/api', () => ({
 describe('RegistrosPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.useRegistros.mockReturnValue({ registros: [mocks.registro], total: 1, loading: false, refetch: mocks.refetch })
+  })
+
+  it('passes the function filter to the registros request', () => {
+    render(<RegistrosPage />)
+
+    fireEvent.change(screen.getByDisplayValue('Todas las funciones'), { target: { value: 'Participante' } })
+
+    expect(mocks.useRegistros).toHaveBeenLastCalledWith(expect.objectContaining({ funcion: 'Participante' }))
   })
 
   it('persists a lifecycle change and refetches the list', async () => {
@@ -56,6 +66,13 @@ describe('RegistrosPage', () => {
 
     await waitFor(() => expect(mocks.updateRegistroLifecycle).toHaveBeenCalledWith('7', 'inactive'))
     expect(mocks.refetch).toHaveBeenCalledOnce()
+  })
+
+  it('keeps Spanish display labels separate from API lifecycle values', async () => {
+    const api = await import('@/services/api')
+
+    expect(api.REGISTRO_LIFECYCLE_STATE).toEqual({ ACTIVE: 'active', INACTIVE: 'inactive' })
+    expect(mocks.registro.estado).toBe('activo')
   })
 
   it('uses only canonical participant functions and preserves a valid current value', () => {

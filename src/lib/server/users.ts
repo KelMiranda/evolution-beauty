@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import { randomBytes } from 'node:crypto';
 import { query, withTransaction } from './db';
 import { recordAuditEvent } from './audit';
 import type { UserInput, UserPatch } from './user-schema';
@@ -12,6 +13,8 @@ export type UserRow = {
   created_at: string;
 };
 
+export type LegacyFacilitatorRow = { id: number; full_name: string; email: string | null; role_function: string; promoted_user_id: number | null };
+
 export async function listUsers(): Promise<UserRow[]> {
   const result = await query<UserRow>(
     `SELECT id, email, full_name, role, active, created_at
@@ -19,6 +22,37 @@ export async function listUsers(): Promise<UserRow[]> {
      ORDER BY created_at DESC`,
   );
   return result.rows;
+}
+
+export async function listLegacyFacilitators(): Promise<LegacyFacilitatorRow[]> {
+  const result = await query<LegacyFacilitatorRow>(
+    `SELECT p.id, p.full_name, p.email, p.role_function, u.id AS promoted_user_id
+       FROM participants p LEFT JOIN users u ON LOWER(u.email) = LOWER(p.email)
+      WHERE p.deleted_at IS NULL AND LOWER(p.role_function) = 'facilitador' AND u.id IS NULL
+      ORDER BY p.full_name ASC, p.id ASC`,
+  );
+  return result.rows;
+}
+
+/** Creates a facilitator user for an existing participant without inventing a usable password. */
+export async function promoteParticipantToFacilitatorUser(participantId: number, actorUserId: number): Promise<UserRow> {
+  return withTransaction(async (tx) => {
+    const result = await tx.query<{ id: number; full_name: string; email: string | null; role_function: string }>(
+      `SELECT id, full_name, email, role_function FROM participants WHERE id = $1 AND deleted_at IS NULL LIMIT 1 FOR UPDATE`, [participantId]);
+    const participant = result.rows[0];
+    if (!participant || participant.role_function.toLowerCase() !== 'facilitador') throw new Error('Participant is not a facilitator');
+    if (!participant.email?.trim()) throw new Error('Facilitator participant requires an email before promotion');
+    const existing = await tx.query<UserRow>('SELECT id, email, full_name, role, active, created_at FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1', [participant.email.trim()]);
+    if (existing.rows[0]) return existing.rows[0];
+    const unusableHash = await bcrypt.hash(randomBytes(32).toString('hex'), 10);
+    const created = await tx.query<UserRow>(
+      `INSERT INTO users (email, password_hash, full_name, role, active) VALUES ($1, $2, $3, 'facilitador', TRUE)
+       RETURNING id, email, full_name, role, active, created_at`, [participant.email.trim(), unusableHash, participant.full_name]);
+    const user = created.rows[0];
+    await tx.query('UPDATE participants SET facilitator_id = $2, updated_by = $3, updated_at = NOW() WHERE id = $1', [participantId, user.id, actorUserId]);
+    await recordAuditEvent(tx, { entityType: 'user', entityId: user.id, action: 'promote_facilitator', actorUserId, afterData: { userId: user.id, participantId, email: user.email } });
+    return user;
+  });
 }
 
 export async function getUserById(id: number): Promise<UserRow | null> {

@@ -26,7 +26,10 @@ ENV NODE_OPTIONS=--max-old-space-size=12288
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 COPY --from=spa-build /spa/dist ./public
-RUN npm exec astro check
+# Keep the server type-check bounded to the server project. The React SPA is
+# compiled in the spa-build stage; allowing Astro's default broad glob to walk
+# app/src makes the checker load Leaflet's large declaration graph as well.
+RUN npm exec astro check -- --tsconfig tsconfig.check.json
 RUN npm exec astro build
 
 FROM base AS runtime

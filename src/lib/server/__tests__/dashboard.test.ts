@@ -15,7 +15,10 @@ describe('getDashboardSummary', () => {
         total_participants: '34',
         recent_week_participants: '5',
         facilitator_participants: '5',
-        active_courses: '4',
+         active_courses: '4',
+         gender_counts: [{ name: 'female', value: 2 }],
+         department_counts: [{ name: 'Beauty', value: 3 }],
+         monthly_registrations: [{ mes: 'Jan', cantidad: 3 }],
       }],
     });
 
@@ -23,14 +26,19 @@ describe('getDashboardSummary', () => {
       totalParticipants: 34,
       recentWeekParticipants: 5,
       facilitatorParticipants: 5,
-      activeCourses: 4,
+       activeCourses: 4,
+       genderCounts: [{ name: 'female', value: 2 }],
+       departmentCounts: [{ name: 'Beauty', value: 3 }],
+       monthlyRegistrations: [{ mes: 'Jan', cantidad: 3 }],
     });
 
     const sql = queryMock.mock.calls[0]?.[0] as string;
     expect(sql).toContain('deleted_at IS NULL');
     expect(sql).toContain("INTERVAL '7 days'");
     expect(sql).toContain('created_at <= CURRENT_TIMESTAMP');
-    expect(sql).toContain("LOWER(role_function) = LOWER('Facilitador')");
+     expect(sql).toContain("LOWER(role_function) = LOWER('Facilitador')");
+     expect(sql).toContain("TRIM(department) <> ''");
+     expect(sql).toContain('GROUP BY department');
     expect(sql).toContain("estado IN ('published', 'enrolling', 'in_progress')");
   });
 });

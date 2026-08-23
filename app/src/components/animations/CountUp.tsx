@@ -43,7 +43,11 @@ export function CountUp({
         onUpdate: () => setDisplayValue(Math.round(obj.value)),
       });
     },
-    { scope: ref }
+    {
+      scope: ref,
+      dependencies: [end, duration, delay],
+      revertOnUpdate: true,
+    }
   );
 
   return (

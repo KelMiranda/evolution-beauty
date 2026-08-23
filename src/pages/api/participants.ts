@@ -53,6 +53,7 @@ export const GET: APIRoute = async ({ url, cookies }) => {
 
   const search = url.searchParams.get('q') ?? '';
   const department = url.searchParams.get('department') ?? '';
+  const roleFunction = url.searchParams.get('roleFunction') ?? '';
   const status = url.searchParams.get('status') ?? '';
   const lifecycleState = (url.searchParams.get('lifecycleState') ?? 'all') as 'active' | 'inactive' | 'all';
   const format = url.searchParams.get('format');
@@ -65,8 +66,8 @@ export const GET: APIRoute = async ({ url, cookies }) => {
   // without inferring totals from `page * limit` (which only returns the
   // current page's last index, not the actual total row count).
   const [participants, total] = await Promise.all([
-    listParticipants({ search, department, status, lifecycleState, limit }),
-    countParticipants({ search, department, status, lifecycleState }),
+    listParticipants({ search, department, roleFunction, status, lifecycleState, limit }),
+    countParticipants({ search, department, roleFunction, status, lifecycleState }),
   ]);
 
   if (format === 'csv') {

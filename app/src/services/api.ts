@@ -146,10 +146,26 @@ export async function getCurrentUser(): Promise<User | null> {
 }
 
 export async function getFacilitators(): Promise<Array<{ id: string; name: string }>> {
-  const response = await api.get<{ data: BackendUser[] }>('/api/users');
+  const response = await api.get<{ data: BackendUser[] }>('/api/facilitators');
   return response.data
     .filter(user => user.role === 'facilitador' && user.active)
     .map(user => ({ id: String(user.id), name: user.full_name }));
+}
+
+export type LegacyFacilitator = { id: number; full_name: string; email: string | null };
+export function normalizeLegacyFacilitator(facilitator: LegacyFacilitator): LegacyFacilitator {
+  return { ...facilitator, id: Number(facilitator.id) };
+}
+export async function getLegacyFacilitators(): Promise<LegacyFacilitator[]> {
+  const response = await api.get<{ legacy: LegacyFacilitator[] }>('/api/facilitators');
+  return response.legacy.map(normalizeLegacyFacilitator);
+}
+export async function promoteFacilitatorParticipant(participantId: number) {
+  const normalizedParticipantId = Number(participantId);
+  if (!Number.isInteger(normalizedParticipantId) || normalizedParticipantId <= 0) {
+    throw new Error('participantId must be a positive integer');
+  }
+  return api.post<{ data: BackendUser }>('/api/facilitators', { participantId: normalizedParticipantId });
 }
 
 export type EquipoUser = {
@@ -219,6 +235,7 @@ function mapParticipantToRegistro(p: Participant): Registro {
 export async function getRegistros(params?: {
   search?: string
   departamento?: string
+  funcion?: string
   estado?: string
   page?: number
   limit?: number
@@ -227,6 +244,7 @@ export async function getRegistros(params?: {
   const backendParams: Record<string, string> = {};
   if (params?.search) backendParams.q = params.search;
   if (params?.departamento) backendParams.department = params.departamento;
+  if (params?.funcion) backendParams.roleFunction = params.funcion;
   if (params?.estado) backendParams.status = params.estado;
   if (params?.page) backendParams.page = String(params.page);
   if (params?.limit) backendParams.limit = String(params.limit);
@@ -250,25 +268,17 @@ export async function getParticipantDuplicates(id: string): Promise<{ participan
   return api.get(`/api/participants/${id}/duplicates`)
 }
 
-export async function downloadParticipantsXlsx(params?: { search?: string; departamento?: string; estado?: string; page?: number; limit?: number }): Promise<void> {
+export async function downloadParticipantsXlsx(params?: { search?: string; departamento?: string; funcion?: string; estado?: string; page?: number; limit?: number }): Promise<void> {
   const backendParams: Record<string, string> = { format: 'xlsx' }
   if (params?.search) backendParams.q = params.search
   if (params?.departamento) backendParams.department = params.departamento
+  if (params?.funcion) backendParams.roleFunction = params.funcion
   if (params?.estado) backendParams.status = params.estado
   if (params?.page) backendParams.page = String(params.page)
   if (params?.limit) backendParams.limit = String(params.limit)
 
   const query = new URLSearchParams(backendParams).toString()
-  const response = await fetch(`${BASE_URL}/api/participants${query ? `?${query}` : ''}`, { credentials: 'include' })
-  if (!response.ok) throw new Error(await response.text())
-
-  const blob = await response.blob()
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `ACOES_Registros_${new Date().toISOString().split('T')[0]}.xlsx`
-  a.click()
-  URL.revokeObjectURL(url)
+  window.location.assign(`${BASE_URL}/api/participants?${query}`)
 }
 
 export async function getRegistro(id: string): Promise<Registro> {
@@ -276,11 +286,12 @@ export async function getRegistro(id: string): Promise<Registro> {
   return mapParticipantToRegistro(response.data);
 }
 
-export type RegistroLifecycleState = 'activo' | 'inactivo';
+/** Canonical values accepted by the participants API. UI labels stay Spanish in Registro.estado. */
+export type RegistroLifecycleState = 'active' | 'inactive';
 
 export const REGISTRO_LIFECYCLE_STATE: Record<'ACTIVE' | 'INACTIVE', RegistroLifecycleState> = {
-  ACTIVE: 'activo',
-  INACTIVE: 'inactivo',
+  ACTIVE: 'active',
+  INACTIVE: 'inactive',
 };
 
 export async function updateRegistroLifecycle(id: string, lifecycleState: RegistroLifecycleState): Promise<Registro> {
@@ -381,6 +392,7 @@ function mapCourseToCurso(c: Course): Curso {
     cupoMaximo: c.cupo_maximo,
     inscritos: c.inscritos,
     facilitadorId: c.facilitator_id ? String(c.facilitator_id) : undefined,
+    facilitadorNombre: c.facilitator_name || undefined,
     instructor: c.instructor,
     instructorBio: c.instructor_bio || '',
     estado: mapEstado(c.estado),
@@ -434,39 +446,17 @@ function mapEstadoToBackend(estado: string): string {
   }
 }
 
-// Reverse geocode lat/lng to departamento y municipio via Nominatim (OpenStreetMap)
-export async function reverseGeocode(lat: number, lng: number): Promise<{ departamento: string; municipio: string; ubicacion: string } | null> {
-  try {
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&addressdetails=1&accept-language=es`,
-      { headers: { 'Accept-Language': 'es' } }
-    );
-    if (!res.ok) return null;
-    const data = await res.json() as {
-      address?: {
-        state?: string;
-        city?: string;
-        town?: string;
-        village?: string;
-        municipality?: string;
-        county?: string;
-      };
-      display_name?: string;
-    };
+export type GeocodeResult = { departamento: string; municipio: string; ubicacion: string; lat?: number; lng?: number };
 
-    if (!data.address) return null;
+// Geocoding is intentionally routed through our authenticated backend proxy.
+export async function reverseGeocode(lat: number, lng: number): Promise<GeocodeResult | null> {
+  const response = await api.get<{ data?: GeocodeResult }>(`/api/geocode/reverse?lat=${encodeURIComponent(String(lat))}&lng=${encodeURIComponent(String(lng))}`);
+  return response.data ?? null;
+}
 
-    const addr = data.address;
-    // El Salvador states = departamentos
-    const departamento = addr.state ?? addr.county ?? '';
-    // Prefer city/town/village over municipality
-    const municipio = addr.city ?? addr.town ?? addr.village ?? addr.municipality ?? '';
-    const ubicacion = data.display_name ?? `${municipio}, ${departamento}`;
-
-    return { departamento, municipio, ubicacion };
-  } catch {
-    return null;
-  }
+export async function forwardGeocode(address: string): Promise<GeocodeResult | null> {
+  const response = await api.get<{ data?: GeocodeResult }>(`/api/geocode/forward?q=${encodeURIComponent(address)}`);
+  return response.data ?? null;
 }
 
 export async function getCursos(params?: { categoria?: string; nivel?: string; estado?: string; search?: string; includeHidden?: boolean }): Promise<Curso[]> {
@@ -504,20 +494,20 @@ export async function createCurso(data: Omit<Curso, 'id' | 'inscritos' | 'fechaR
     category: data.categoria,
     level: data.nivel,
     price: data.precio,
-    price_original: data.precioOriginal,
+    priceOriginal: data.precioOriginal,
     image: data.imagen,
-    fecha_inicio: data.fechaInicio,
-    fecha_fin: data.fechaFin,
+    fechaInicio: data.fechaInicio,
+    fechaFin: data.fechaFin,
     horario: data.horario,
     ubicacion: data.ubicacion,
     departamento: data.departamento,
     municipio: data.municipio,
     lat: data.lat,
     lng: data.lng,
-    cupo_maximo: data.cupoMaximo,
-    facilitator_id: data.facilitadorId ? Number(data.facilitadorId) : null,
+    cupoMaximo: data.cupoMaximo,
+    facilitatorId: data.facilitadorId ? Number(data.facilitadorId) : '',
     instructor: data.instructor,
-    instructor_bio: data.instructorBio,
+    instructorBio: data.instructorBio,
     tags: data.tags,
     estado: mapEstadoToBackend(data.estado),
   };
@@ -533,20 +523,20 @@ export async function updateCurso(id: string, data: Partial<Curso>): Promise<Cur
   if (data.categoria) backendData.category = data.categoria;
   if (data.nivel) backendData.level = data.nivel;
   if (data.precio !== undefined) backendData.price = data.precio;
-  if (data.precioOriginal !== undefined) backendData.price_original = data.precioOriginal;
+   if (data.precioOriginal !== undefined) backendData.priceOriginal = data.precioOriginal;
   if (data.imagen) backendData.image = data.imagen;
-  if (data.fechaInicio) backendData.fecha_inicio = data.fechaInicio;
-  if (data.fechaFin) backendData.fecha_fin = data.fechaFin;
+   if (data.fechaInicio) backendData.fechaInicio = data.fechaInicio;
+   if (data.fechaFin) backendData.fechaFin = data.fechaFin;
   if (data.horario) backendData.horario = data.horario;
   if (data.ubicacion) backendData.ubicacion = data.ubicacion;
   if (data.departamento !== undefined) backendData.departamento = data.departamento;
   if (data.municipio !== undefined) backendData.municipio = data.municipio;
   if (data.lat !== undefined) backendData.lat = data.lat;
   if (data.lng !== undefined) backendData.lng = data.lng;
-  if (data.cupoMaximo) backendData.cupo_maximo = data.cupoMaximo;
-  if (data.facilitadorId !== undefined) backendData.facilitator_id = data.facilitadorId ? Number(data.facilitadorId) : null;
+   if (data.cupoMaximo) backendData.cupoMaximo = data.cupoMaximo;
+   if (data.facilitadorId !== undefined) backendData.facilitatorId = data.facilitadorId ? Number(data.facilitadorId) : '';
   if (data.instructor) backendData.instructor = data.instructor;
-  if (data.instructorBio !== undefined) backendData.instructor_bio = data.instructorBio;
+   if (data.instructorBio !== undefined) backendData.instructorBio = data.instructorBio;
   if (data.tags) backendData.tags = data.tags;
   if (data.estado !== undefined) backendData.estado = mapEstadoToBackend(data.estado);
   
