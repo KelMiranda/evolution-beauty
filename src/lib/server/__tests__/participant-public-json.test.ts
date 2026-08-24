@@ -218,6 +218,27 @@ describe('POST /api/public/participants (JSON branch)', () => {
     expect(createParticipantMock).toHaveBeenCalledTimes(1);
   });
 
+  it('accepts Participante without a program and preserves it as undefined', async () => {
+    createParticipantMock.mockResolvedValue({ id: 102, participant_code: 'ACOES-2026-0102' });
+
+    const response = await POST({
+      request: makeRequest({ ...baseValidPayload, roleFunction: 'Participante', program: '' }),
+    } as Parameters<typeof POST>[0]);
+
+    expect(response.status).toBe(201);
+    const createArgs = createParticipantMock.mock.calls[0]?.[0] as { program: unknown };
+    expect(createArgs.program).toBeUndefined();
+  });
+
+  it('continues rejecting Facilitador without a program', async () => {
+    const response = await POST({
+      request: makeRequest({ ...baseValidPayload, roleFunction: 'Facilitador', program: undefined }),
+    } as Parameters<typeof POST>[0]);
+
+    expect(response.status).toBe(400);
+    expect(createParticipantMock).not.toHaveBeenCalled();
+  });
+
   it('normalizes a nine-digit DUI to the canonical form before persistence', async () => {
     createParticipantMock.mockResolvedValue({ id: 100, participant_code: 'ACOES-2026-0100' });
 

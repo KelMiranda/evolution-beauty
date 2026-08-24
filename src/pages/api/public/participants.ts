@@ -60,7 +60,13 @@ export const POST: APIRoute = async ({ request }) => {
       organization: pickOptionalString(raw, 'organization', 'organization'),
       roleFunction: pickString(raw, 'roleFunction', 'role_function'),
       educationLevel: pickOptionalString(raw, 'educationLevel', 'education_level'),
-      program: pickOptionalString(raw, 'program', 'program'),
+      // Participantes may omit the optional program. Normalize an empty value
+      // to undefined so the optional schema branch is preserved; Facilitador
+      // requirements are enforced by `publicParticipantSubmissionSchema`.
+      program: (() => {
+        const program = pickOptionalString(raw, 'program', 'program');
+        return program?.trim() ? program : undefined;
+      })(),
       status: pickString(raw, 'status', 'status') || 'Pendiente',
       notes: pickOptionalString(raw, 'notes', 'notes'),
       consent: pickBoolean(raw, 'consent', 'consent'),

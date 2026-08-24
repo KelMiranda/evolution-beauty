@@ -59,12 +59,16 @@ const fakeCourseResponse = {
 };
 
 let lastEnrollPayload: Record<string, unknown> | null = null;
+let courseInscritos = 5;
 
 function setupHandlers(options: {
   enrollResponse?: 'enrollment' | 'redirect' | 'error-400' | 'error-409';
 } = {}) {
   server.use(
-    http.get('/api/courses/9', () => HttpResponse.json(fakeCourseResponse)),
+    http.get('/api/courses/9', () => HttpResponse.json({
+      ...fakeCourseResponse,
+      data: { ...fakeCourseResponse.data, inscritos: courseInscritos },
+    })),
     http.get('/api/public/courses/enrollment', () =>
       HttpResponse.json({
         data: {
@@ -84,6 +88,7 @@ function setupHandlers(options: {
       lastEnrollPayload = (await request.json()) as Record<string, unknown>;
       const kind = options.enrollResponse ?? 'enrollment';
       if (kind === 'enrollment') {
+        courseInscritos = 6;
         return HttpResponse.json(
           {
             data: {
@@ -125,6 +130,7 @@ function setupHandlers(options: {
 
 beforeEach(() => {
   lastEnrollPayload = null;
+  courseInscritos = 5;
   sessionStorage.clear();
 });
 
@@ -207,6 +213,8 @@ describe('CursoDetallePage — DUI-only modal (PR3)', () => {
       expect(
         await screen.findByText(/inscripci[oó]n confirmada/i),
       ).toBeInTheDocument();
+      expect(await screen.findByText('6 de 20 inscritos')).toBeInTheDocument();
+      expect(await screen.findByText('14 disponibles')).toBeInTheDocument();
     });
   });
 

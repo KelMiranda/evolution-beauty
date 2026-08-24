@@ -6,10 +6,10 @@ const ALLOWED_DEV_ORIGINS = new Set([
   'http://localhost:3000',
   'http://127.0.0.1:3000',
 ]);
-// Resolves to `<repo>/dist/client/index.html` at runtime. The middleware is
-// compiled into `dist/server/chunks/*.mjs`, so we need three `..` segments
-// to climb back to the dist root before entering the client directory.
-const SPA_INDEX = fileURLToPath(new URL('../../../client/index.html', import.meta.url));
+// Resolves to `<runtime>/dist/client/index.html`. Astro emits this middleware
+// module directly under `dist/server`, and the runtime image copies both
+// `dist/server` and `dist/client` together.
+const SPA_INDEX = fileURLToPath(new URL('../client/index.html', import.meta.url));
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 // Browsers set one of these (possibly with parameters such as `boundary=`)

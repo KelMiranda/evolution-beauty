@@ -176,7 +176,10 @@ describe('RegistroPage ?redirect= handling', () => {
     // keeps the original entry; we use the success card as the assertion).
   });
 
-  it('navigates to the validated ?redirect= target after a successful submission', async () => {
+  it('shows the code and waits for Continue before navigating to the validated target', async () => {
+    sessionStorage.setItem('acoes:pendingEnrollment', JSON.stringify({
+      token: 'XYZ', dui: '12345678-9', courseId: '9', ts: Date.now(),
+    }));
     renderRegistro('/registro?redirect=%2Fcursos%2F9%3Ftoken%3DXYZ');
     const user = userEvent.setup();
     await fillFullFlowAndSubmit(user);
@@ -185,10 +188,11 @@ describe('RegistroPage ?redirect= handling', () => {
       expect(lastCreatePayload).not.toBeNull();
     });
 
-    // With HashRouter, `navigate('/cursos/9?token=XYZ')` rewrites the
-    // location hash to `#/cursos/9?token=XYZ`. The MemoryRouter tracks the
-    // entry changes; we observe via `useLocation` because the test
-    // environment does not mutate `window.location.hash`.
+    expect(await screen.findByRole('heading', { name: /registro exitoso/i })).toBeInTheDocument();
+    expect(screen.getByText('P-TEST-001')).toBeInTheDocument();
+    expect(screen.getByTestId('location-spy').textContent).toBe('/registro?redirect=%2Fcursos%2F9%3Ftoken%3DXYZ');
+
+    await user.click(screen.getByRole('button', { name: /continuar al curso/i }));
     await waitFor(() => {
       expect(screen.getByTestId('location-spy').textContent).toBe('/cursos/9?token=XYZ');
     });
