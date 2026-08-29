@@ -86,6 +86,11 @@ export type Course = {
   cupo_maximo: number;
   inscritos: number;
   estado: string;
+  course_capacity?: {
+    cupo_maximo: number;
+    inscritos: number;
+    cupos_restantes: number;
+  };
   tags: string[] | null;
   public_enrollment_token: string | null;
   created_at: string;

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { getAdminCredentials } from './admin-credentials';
 
 /**
  * End-to-end coverage for the public enrollment round-trip (PR3).
@@ -6,9 +7,9 @@ import { expect, test, type Page } from '@playwright/test';
  * Three scenarios:
  *   1. Found DUI — modal opens, submit, success.
  *   2. Not-found DUI — submit, SPA saves pending + navigates to
- *      /registro?redirect=…, user registers, SPA lands back on the
- *      course, modal auto-opens with the DUI pre-filled, auto-submits,
- *      success.
+ *      /registro?redirect=…, user registers, sees the success screen and
+ *      code, explicitly continues to the course, then the pending
+ *      enrollment resumes with the DUI pre-filled.
  *   3. Cold visit — no sessionStorage, no pending — modal still works
  *      for manual entry.
  *
@@ -19,8 +20,7 @@ import { expect, test, type Page } from '@playwright/test';
  * (cascading FKs from PR1 handle the rest).
  */
 
-const ADMIN_EMAIL = 'admin@acoes.local';
-const ADMIN_PASSWORD = 'Admin1234!';
+const { email: ADMIN_EMAIL, password: ADMIN_PASSWORD } = getAdminCredentials();
 const BACKEND_URL = 'http://localhost:4321';
 const SPA_URL = 'http://localhost:3000';
 
@@ -201,10 +201,10 @@ test.describe('Public enrollment round-trip (PR3)', () => {
    * fighting pre-existing PR2 form gaps. The pre-existing E2E
    * `registro-participant-only.spec.ts` uses the same pattern.
    *
-   * Also mocks the public enrollments endpoint so the post-registration
-   * auto-enroll returns 201 (the SPA would otherwise hit the real
-   * backend, which has no participant row for this DUI and would
-   * redirect the SPA back into the registration flow).
+   * Also mocks the public enrollments endpoint so the resumed enrollment
+   * returns 201 (the SPA would otherwise hit the real backend, which has
+   * no participant row for this mocked DUI). This test therefore verifies
+   * the browser UX and request flow, not database linkage.
    */
 function mockPublicParticipantPost(
     page: Page,
@@ -339,7 +339,7 @@ function mockPublicParticipantPost(
     await deleteParticipant(page, created.id);
   });
 
-  test('not-found DUI: SPA saves pending, navigates to /registro, and auto-enrolls on return', async ({ page }) => {
+  test('not-found DUI: registration success requires explicit continuation before pending enrollment resumes', async ({ page }) => {
     const dui = uniqueDui('2');
 
     await loginAsAdmin(page);
@@ -398,16 +398,28 @@ function mockPublicParticipantPost(
 
     await page.getByRole('button', { name: /^siguiente$/i }).click();
 
-    // Step 3 — entity + consent + submit. The mocked endpoint always
-    // returns 201, so the SPA proceeds to the redirect navigation.
+    // Step 3 — entity + consent + submit. The mocked endpoint returns 201,
+    // so the SPA renders the success screen without auto-navigating.
     await page.getByLabel(/entidad/i).fill('Test Org');
     await page.locator('input[name="autorizaDatos"]').check();
     await page.getByRole('button', { name: /confirmar registro/i }).click();
 
-    // The SPA navigates back to the course page with the token.
+    await expect(page.getByRole('heading', { name: 'Registro exitoso' })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText('P-ROUND-TRIP', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continuar al curso' })).toBeVisible();
+
+    // Pending enrollment remains available until the user explicitly
+    // continues. The mocked API means this is not DB linkage verification.
+    const storedAfterRegistration = await page.evaluate(() => sessionStorage.getItem('acoes:pendingEnrollment'));
+    expect(storedAfterRegistration).not.toBeNull();
+
+    await page.getByRole('button', { name: 'Continuar al curso' }).click();
+
+    // The explicit action navigates back to the course page with the token.
     await expect(page).toHaveURL(new RegExp(`#\\/cursos\\/${course.id}\\?token=${token}`), { timeout: 15000 });
 
-    // The modal auto-opens with the DUI pre-filled and auto-submits.
+    // Returning to the course resumes the pending enrollment: the modal
+    // opens with the DUI pre-filled and submits through the mocked endpoint.
     await expect(page.getByTestId('curso-detalle-enrollment-modal')).toBeVisible({ timeout: 5000 });
     await expect(page.getByTestId('curso-detalle-dui-input')).toHaveValue(dui);
 

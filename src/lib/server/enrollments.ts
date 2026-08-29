@@ -20,6 +20,14 @@ export type Enrollment = {
   updated_at: string;
 };
 
+export type EnrollmentWithCourseCapacity = Enrollment & {
+  course_capacity: {
+    cupo_maximo: number;
+    inscritos: number;
+    cupos_restantes: number;
+  };
+};
+
 export type EnrollmentInput = {
   courseId: number;
   publicToken?: string;
@@ -154,7 +162,22 @@ export async function createEnrollment(input: EnrollmentInput) {
     const course = courseCheck.rows[0];
     const facilitatorId = course.facilitator_id ?? null;
 
-    if (course.inscritos >= course.cupo_maximo) {
+    // Reserve the seat atomically. Concurrent requests can both observe the
+    // same previous capacity, so the capacity predicate must be part of the
+    // UPDATE rather than a separate check followed by an increment.
+    const capacityUpdate = await tx.query<{
+      cupo_maximo: number;
+      inscritos: number;
+      cupos_restantes: number;
+    }>(
+      `UPDATE courses
+       SET inscritos = inscritos + 1, updated_at = NOW()
+       WHERE id = $1 AND inscritos < cupo_maximo
+       RETURNING cupo_maximo, inscritos, cupo_maximo - inscritos AS cupos_restantes`,
+      [input.courseId],
+    );
+
+    if (capacityUpdate.rows.length === 0) {
       throw new Error('El curso ha alcanzado su cupo máximo');
     }
 
@@ -178,11 +201,6 @@ export async function createEnrollment(input: EnrollmentInput) {
 
     const enrollment = result.rows[0];
 
-    await tx.query(
-      `UPDATE courses SET inscritos = inscritos + 1, updated_at = NOW() WHERE id = $1`,
-      [input.courseId],
-    );
-
     await recordAuditEvent(tx, {
       entityType: 'enrollment',
       entityId: enrollment.id,
@@ -201,7 +219,10 @@ export async function createEnrollment(input: EnrollmentInput) {
       payload: { courseId: input.courseId, enrollmentId: enrollment.id },
     });
 
-    return enrollment;
+    return {
+      ...enrollment,
+      course_capacity: capacityUpdate.rows[0],
+    };
   });
 }
 

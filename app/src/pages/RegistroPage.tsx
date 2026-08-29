@@ -6,6 +6,7 @@ import { createRegistro, getCursos, ValidationApiError } from '@/services/api'
 import { refreshDashboard } from '@/hooks/useDashboard'
 import { safeRedirect } from '@/lib/safeRedirect'
 import { normalizeDui, formatDuiInput } from '@/lib/dui'
+import { loadPending } from '@/lib/pendingEnrollment'
 import { departamentosElSalvador, municipiosPorDepartamento, nivelesEducativos, paisesCentroamerica } from '@/data/mockData'
 import type { Registro } from '@/types'
 
@@ -226,14 +227,6 @@ export function RegistroPage() {
       refreshDashboard()
       setNewRegistro(result)
       setSubmitted(true)
-      const safe = safeRedirect(redirectTarget)
-      if (safe) {
-        // Defer the navigation by a tick so the success card has a chance to
-        // paint. With HashRouter, `navigate('/cursos/9?token=XYZ')` rewrites
-        // the hash to `#/cursos/9?token=XYZ` and triggers the CursoDetallePage
-        // mount. The success card is replaced by the course detail page.
-        window.setTimeout(() => navigate(safe), 0)
-      }
     } catch (err) {
       console.error(err)
       if (err instanceof ValidationApiError) {
@@ -304,6 +297,8 @@ export function RegistroPage() {
   }, [form, cursos])
 
   if (submitted) {
+    const continuationTarget = safeRedirect(redirectTarget)
+    const pendingEnrollment = continuationTarget ? loadPending() : null
     return (
       <div className="min-h-[80vh] flex items-center justify-center px-6 py-20 bg-charcoal">
         <div className="max-w-md w-full text-center">
@@ -317,7 +312,16 @@ export function RegistroPage() {
             <p className="mt-1 font-mono text-2xl text-gold">{newRegistro?.codigo ?? 'PENDIENTE'}</p>
           </div>
           {submissionError && <p className="mt-4 text-sm text-error">{submissionError}</p>}
-          <div className="mt-8 flex gap-4 justify-center">
+          <div className="mt-8 flex flex-wrap gap-4 justify-center">
+            {continuationTarget && pendingEnrollment && (
+              <button
+                type="button"
+                onClick={() => navigate(continuationTarget)}
+                className="px-6 py-2.5 bg-gold text-charcoal text-sm font-semibold rounded-xl hover:bg-gold-light transition-colors"
+              >
+                Continuar al curso
+              </button>
+            )}
             <button onClick={() => { setSubmitted(false); setStep(1); setForm(initialForm); setTurnstileToken(null); setTurnstileUnavailable(false) }} className="px-6 py-2.5 bg-gold text-charcoal text-sm font-semibold rounded-xl hover:bg-gold-light transition-colors">
               Nuevo registro
             </button>

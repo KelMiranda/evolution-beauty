@@ -29,6 +29,7 @@ services:
       COOKIE_SECURE: 'false'
       PORT: 4321
       HOST: 0.0.0.0
+      PUBLIC_SITE_URL: ${PUBLIC_SITE_URL}
       VITE_TURNSTILE_SITEKEY: ${VITE_TURNSTILE_SITEKEY:-}
     ports:
       - '4321:4321'

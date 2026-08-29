@@ -72,7 +72,7 @@ export function CursoDetallePage() {
    * Performs the public enrollment against the backend, persists the
    * round-trip state if the participant is unknown, and updates the UI.
    *
-   * - `{ kind: 'enrollment' }` → success state, increment counter.
+   * - `{ kind: 'enrollment' }` → success state, refresh the authoritative course.
    * - `{ kind: 'redirect' }` → store the pending intent and navigate to
    *   the registration page so the user can complete the round-trip.
    * - Errors surface in `formError` and leave sessionStorage intact for
@@ -104,9 +104,11 @@ export function CursoDetallePage() {
       // Enrolled.
       clearPending()
       setSuccess(true)
-      if (curso) {
-        setCurso({ ...curso, inscritos: curso.inscritos + 1 })
-      }
+      // The backend reserves capacity atomically. Refetch so the displayed
+      // inscritos/cuposRestantes values reflect the committed database state.
+      const refreshedCurso = await getCurso(id!)
+      setCurso(refreshedCurso)
+      setFacilitadorNombre(refreshedCurso.facilitadorNombre ?? '')
     } catch (err: unknown) {
       setFormError(err instanceof Error ? err.message : 'Error al inscribir')
     } finally {
